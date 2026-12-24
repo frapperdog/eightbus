@@ -56,6 +56,8 @@ public:
     void bindStrip(int strip, const QString& nodeName);
     void bindBus(int bus, const QString& nodeName);
 
+    int sampleRate() const { return engine_.rate(); }
+    int quantum() const { return engine_.frames(); }
     bool connected() const { return core_ != nullptr; }
     bool stripConnected(int strip) const;
     bool busConnected(int bus) const;

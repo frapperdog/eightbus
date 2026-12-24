@@ -56,7 +56,7 @@ void Server::sendMeters() {
         for (auto& slot : peaks) list.append(std::round(200 * std::log10(std::max<double>(Meters::take(slot), 1e-5))) / 10);
         return list;
     };
-    const QByteArray line = QJsonDocument(QJsonObject{{"event", "meters"}, {"before", decibels(meters_.before)},
+    const QByteArray line = QJsonDocument(QJsonObject{{"event", "meters"}, {"rate", graph_.sampleRate()}, {"frames", graph_.quantum()}, {"before", decibels(meters_.before)},
         {"after", decibels(meters_.after)}, {"bus", decibels(meters_.bus)}}).toJson(QJsonDocument::Compact) + '\n';
     // A client that has not read the last few updates skips this one.
     for (const auto& [socket, client] : clients_)

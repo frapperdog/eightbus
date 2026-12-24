@@ -13,6 +13,7 @@ Item {
     property bool online: true
     property real peak: -100
     property bool clipped: false
+    property int lastClip: 0
     readonly property color green: "#56d58a"
     readonly property color amber: "#ffc457"
     readonly property color red: "#ff595e"
@@ -28,20 +29,24 @@ Item {
     }
     onFrameChanged: {
         if (!online) { reset(); return }
-        let highest = -100
+        let highest = -100, hottest = -100
         for (let c = 0; c < bars.count; ++c) {
             const bar = bars.itemAt(c)
             bar.db = level(c)
+            hottest = Math.max(hottest, bar.db)
             bar.before = ghost ? ghost(c) : -100
-            // Hold for about one second at the daemon's 33 ms cadence.
-            if (bar.db >= bar.held || frame - bar.since >= 30) {
+            // Use the existing meter cadence instead of a timer per channel.
+            if (bar.db >= bar.held || frame - bar.since >= Theme.holdFrames) {
                 bar.held = bar.db
                 bar.since = frame
             }
             highest = Math.max(highest, bar.held)
         }
         peak = highest
-        if (highest >= 0) clipped = true
+        if (hottest >= 0) {
+            lastClip = frame
+            clipped = true
+        } else if (Theme.clipFrames && frame - lastClip >= Theme.clipFrames) clipped = false
     }
     onOnlineChanged: if (!online) reset()
 

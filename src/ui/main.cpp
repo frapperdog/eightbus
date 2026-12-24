@@ -8,6 +8,7 @@
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("eightbus");
+    app.setApplicationVersion(EIGHTBUS_VERSION);
     app.setApplicationDisplayName("Eightbus");
     app.setDesktopFileName("eightbus");
     app.setWindowIcon(QIcon::fromTheme("eightbus"));

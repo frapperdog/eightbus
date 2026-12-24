@@ -13,8 +13,53 @@ Window {
         width = Math.max(minimumWidth, Math.min(layoutPanel.normalWidth, Screen.desktopAvailableWidth || 1280))
         height = Math.max(minimumHeight, Math.min(layoutPanel.normalHeight, Screen.desktopAvailableHeight || 720))
         ready = true
+        if (Qt.application.arguments.includes("--login") && desk.preferences.minimise)
+            Qt.callLater(() => window.showMinimized())
     }
     property bool ready: false
+    Binding { target: Theme; property: "wheelStep"; value: desk.preferences.wheel / 10 }
+    Binding { target: Theme; property: "fineStep"; value: desk.preferences.fine / 10 }
+    Binding { target: Theme; property: "holdFrames"; value: Math.round(desk.preferences.hold * 0.03) }
+    Binding { target: Theme; property: "clipFrames"; value: desk.preferences.clip * 30 }
+    Preferences {
+        id: preferences
+        transientParent: window
+        onOpenPanel: (panel) => {
+            if (window.selected !== panel) window.openSound(panel, panel === "layout" ? layoutKey : coloursKey)
+        }
+    }
+    Shortcut { sequence: "Ctrl+,"; onActivated: preferences.show() }
+    Controls.Popup {
+        id: stopDialog
+        objectName: "stopDialog"
+        anchors.centerIn: parent
+        width: 390; height: 142; padding: 16
+        modal: true; focus: true
+        onOpened: keepRunning.forceActiveFocus()
+        background: Rectangle { color: Theme.panel; radius: 7; border.color: Theme.line }
+        contentItem: Item {
+            Text { text: qsTr("Stop the mixer?"); color: Theme.ink; font.bold: true; font.pixelSize: Theme.title }
+            Text {
+                y: 31; width: parent.width; wrapMode: Text.WordWrap
+                color: Theme.quiet; font.pixelSize: Theme.body
+                text: (desk.extras.recorder || {}).on ? qsTr("Recording will stop. Apps using Eightbus will lose their audio devices.")
+                     : qsTr("Apps using Eightbus will lose their audio devices. Close the window instead to keep mixing.")
+            }
+            Row {
+                anchors.right: parent.right; anchors.bottom: parent.bottom; spacing: 8
+                Key { id: keepRunning; text: qsTr("Cancel"); onToggled: stopDialog.close() }
+                Key {
+                    objectName: "confirmStop"
+                    text: qsTr("Stop mixer"); on: true
+                    onToggled: { stopDialog.close(); desk.stopMixer() }
+                }
+            }
+        }
+    }
+    Connections {
+        target: desk
+        function onRunningChanged() { if (!desk.running) stopDialog.close() }
+    }
     function rememberSize() {
         if (!ready || visibility !== Window.Windowed) return
         layoutPanel.normalWidth = width
@@ -63,9 +108,9 @@ Window {
     Item {
         id: surface
         transformOrigin: Item.TopLeft
-        readonly property real fitWidth: Math.max(900, window.busWidth + 30 + 93.75 * layoutPanel.strips.length)
+        readonly property real fitWidth: Math.max(980, window.busWidth + 30 + 93.75 * layoutPanel.strips.length)
         readonly property real fitHeight: 444 + 34 * layoutPanel.buses.length
-        scale: Math.min(1, window.width / fitWidth, window.height / fitHeight)
+        scale: Math.min(desk.preferences.scale / 100, window.width / fitWidth, window.height / fitHeight)
         width: window.width / scale
         height: window.height / scale
         Item {
@@ -82,6 +127,12 @@ Window {
                 Strip {
                     required property int index
                     strip: index
+                    canHide: layoutPanel.strips.length > 1
+                    onHideRequested: {
+                        if (selected) window.closeSound()
+                        window.moveFader(index, 1)
+                        layoutPanel.toggle(true, index)
+                    }
                     tint: colours.current[index]
                     objectName: "strip" + index
                     readonly property int slotIndex: layoutPanel.strips.indexOf(index)
@@ -305,12 +356,22 @@ Window {
                     onToggled: window.openSound("extras", extrasKey)
                 }
                 Key {
+                    objectName: "settingsKey"
+                    text: qsTr("Settings")
+                    accent: true
+                    onToggled: preferences.show()
+                }
+                Key {
                     objectName: "power"
                     text: desk.running ? qsTr("Stop mixer") : qsTr("Start mixer")
                     tint: Theme.solo
                     on: !desk.running
                     Accessible.role: Accessible.Button
-                    onToggled: desk.running ? desk.stopMixer() : desk.startMixer()
+                    onToggled: {
+                        if (!desk.running) desk.startMixer()
+                        else if (desk.preferences.confirmStop) stopDialog.open()
+                        else desk.stopMixer()
+                    }
                 }
             }
         }

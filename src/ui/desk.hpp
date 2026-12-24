@@ -26,6 +26,11 @@ class Desk : public QObject {
     Q_PROPERTY(QVariantMap extras READ extras NOTIFY extrasChanged)
     Q_PROPERTY(bool soloActive READ soloActive NOTIFY soloChanged)
     Q_PROPERTY(int meterTick READ meterTick NOTIFY metersChanged)
+    Q_PROPERTY(QVariantMap preferences READ preferences NOTIFY preferencesChanged)
+    Q_PROPERTY(QString systemInfo READ systemInfo CONSTANT)
+    Q_PROPERTY(int sampleRate READ sampleRate NOTIFY formatChanged)
+    Q_PROPERTY(int quantum READ quantum NOTIFY formatChanged)
+    Q_PROPERTY(int copiedStrip READ copiedStrip NOTIFY copiedChanged)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
 
 public:
@@ -44,6 +49,14 @@ public:
     int meterTick() const { return tick_; }
     QString problem() const { return problem_; }
 
+    QVariantMap preferences() const { return preferences_; }
+    QString systemInfo() const;
+    int sampleRate() const { return sampleRate_; }
+    int quantum() const { return quantum_; }
+    int copiedStrip() const { return copied_; }
+    Q_INVOKABLE bool option(const QString& key, int value);
+    Q_INVOKABLE void copyProcessing(int strip);
+    Q_INVOKABLE void applyProcessing(int strip, bool reset);
     Q_INVOKABLE void set(const QString& key, const QVariant& value);
     // Level in dB. Channels count from 0. Pass the tick so bindings follow it.
     Q_INVOKABLE double strip(int strip, int channel, bool afterFader, int tick) const;
@@ -77,6 +90,9 @@ signals:
     void soloChanged();
     void metersChanged();
     void problemChanged();
+    void formatChanged();
+    void preferencesChanged();
+    void copiedChanged();
 
 private:
     void connectNow();
@@ -98,6 +114,10 @@ private:
     QVariantMap connected_, extras_;
     std::array<double, kInputPorts> before_{}, after_{};
     std::array<double, kOutputPorts> bus_{};
+    QVariantMap preferences_;
+    QJsonObject clipboard_;
+    int sampleRate_ = 0, quantum_ = 0, copied_ = -1;
+    double decay_ = 20.0 / 30;
     QString problem_;
     bool greeted_ = false, audio_ = false, solo_ = false;
     int self_ = -1, tick_ = 0, nextId_ = 1, helloId_ = 0, getId_ = 0;

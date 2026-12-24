@@ -8,6 +8,9 @@
 #include <QNetworkInterface>
 #include <QProcess>
 #include <QSettings>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QSysInfo>
 #include <QUrl>
 #include <algorithm>
 #include <cmath>
@@ -18,17 +21,49 @@
 namespace eightbus {
 namespace {
 constexpr double kSilence = -100;
-constexpr double kFallPerUpdate = 20.0 / 30;  // 20 dB per second at 30 updates a second
+struct Option { const char* key; int initial; std::initializer_list<int> choices; };
+const Option options[] = {
+    {"confirmStop", 1, {0,1}}, {"minimise", 0, {0,1}}, {"scale", 100, {80,90,100,110,125,150}},
+    {"hold", 1000, {0,500,1000,2000,5000}}, {"decay", 20, {10,20,30,40}},
+    {"clip", 0, {0,2,5,10}}, {"wheel", 10, {1,5,10,20,30}}, {"fine", 1, {1,2,5}}
+};
+QString loginPath() {
+    return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/autostart/eightbus-window.desktop";
+}
+const QByteArray loginEntry =
+    "[Desktop Entry]\nType=Application\nName=Eightbus\nExec=/usr/bin/eightbus --login\nIcon=eightbus\n";
+
+bool processor(ParamKind k) {
+    switch (k) {
+    case ParamKind::Denoise: case ParamKind::Gate: case ParamKind::Comp: case ParamKind::Pitch:
+    case ParamKind::StripEq: case ParamKind::StripEqOn: case ParamKind::FixedEq: case ParamKind::StripLimiter:
+        return true;
+    default: return false;
+    }
+}
+QJsonValue defaultValue(const Param& p) {
+    if (p.type == ParamType::Switch) return p.def != 0;
+    if (p.type == ParamType::Choice) return QString::fromLatin1(p.choices[static_cast<int>(p.def)].data());
+    return p.def;
+}
 
 QString toName(QString key) { return key.replace('.', '_'); }
 
 template <std::size_t N>
-void follow(std::array<double, N>& shown, const QJsonArray& now) {
-    for (std::size_t i = 0; i < N; ++i) shown[i] = std::max(now.at(static_cast<int>(i)).toDouble(kSilence), shown[i] - kFallPerUpdate);
+void follow(std::array<double, N>& shown, const QJsonArray& now, double fall) {
+    for (std::size_t i = 0; i < N; ++i) shown[i] = std::max(now.at(static_cast<int>(i)).toDouble(kSilence), shown[i] - fall);
 }
 }  // namespace
 
 Desk::Desk(QObject* parent) : QObject(parent) {
+    QSettings prefs("eightbus", "preferences");
+    for (const auto& option : options) {
+        const int value = prefs.value(option.key, option.initial).toInt();
+        preferences_[option.key] = std::find(option.choices.begin(), option.choices.end(), value) != option.choices.end()
+            ? value : option.initial;
+    }
+    preferences_["login"] = QFile::exists(loginPath()) ? 1 : 0;
+    decay_ = preferences_["decay"].toDouble() / 30;
     for (const Param& p : params())
         values_.insert(toName(QString::fromStdString(p.key)), p.type == ParamType::Switch ? QVariant(p.def != 0)
                        : p.type == ParamType::Choice ? QVariant(QString::fromLatin1(p.choices[static_cast<std::size_t>(p.def)].data())) : QVariant(p.def));
@@ -71,6 +106,8 @@ void Desk::connectNow() {
 
 void Desk::lostConnection() {
     greeted_ = audio_ = false;
+    sampleRate_ = quantum_ = 0;
+    emit formatChanged();
     pending_ = {};
     outputs_.clear();
     inputs_.clear();
@@ -100,9 +137,15 @@ void Desk::send(QJsonObject message) {
 void Desk::handle(const QJsonObject& m) {
     const QString event = m["event"].toString();
     if (event == "meters") {
-        follow(before_, m["before"].toArray());
-        follow(after_, m["after"].toArray());
-        follow(bus_, m["bus"].toArray());
+        const int rate = m["rate"].toInt(), frames = m["frames"].toInt();
+        if (sampleRate_ != rate || quantum_ != frames) {
+            sampleRate_ = rate;
+            quantum_ = frames;
+            emit formatChanged();
+        }
+        follow(before_, m["before"].toArray(), decay_);
+        follow(after_, m["after"].toArray(), decay_);
+        follow(bus_, m["bus"].toArray(), decay_);
         ++tick_;
         emit metersChanged();
     } else if (event == "changed") {
@@ -157,6 +200,65 @@ void Desk::applyValues(const QJsonObject& changes, bool skipPending) {
         values_.insert(name, it->toVariant());
     }
     updateSolo();
+}
+
+QString Desk::systemInfo() const {
+    return QSysInfo::prettyProductName() + " · " + QSysInfo::currentCpuArchitecture() + " · Qt " + qVersion();
+}
+
+bool Desk::option(const QString& key, int value) {
+    if (key == "login") {
+        // The per-user desktop entry opens the window only. Never mask the mixer service.
+        const QString path = loginPath();
+        QFile old(path);
+        if (old.exists() && (!old.open(QIODevice::ReadOnly) || old.readAll() != loginEntry)) return false;
+        old.close();
+        if (value) {
+            if (!QFile::exists("/usr/bin/eightbus") || !QDir().mkpath(QFileInfo(path).absolutePath())) return false;
+            QSaveFile file(path);
+            if (!file.open(QIODevice::WriteOnly) || file.write(loginEntry) != loginEntry.size() || !file.commit()) return false;
+        } else if (old.exists() && !old.remove()) return false;
+    } else {
+        bool valid = false;
+        for (const auto& item : options)
+            if (key == item.key && std::find(item.choices.begin(), item.choices.end(), value) != item.choices.end()) valid = true;
+        if (!valid) return false;
+        QSettings prefs("eightbus", "preferences");
+        prefs.setValue(key, value);
+        prefs.sync();
+        if (prefs.status() != QSettings::NoError) return false;
+    }
+    preferences_[key] = value;
+    decay_ = preferences_["decay"].toDouble() / 30;
+    emit preferencesChanged();
+    return true;
+}
+
+void Desk::copyProcessing(int strip) {
+    if (!greeted_ || strip < 0 || strip >= kStrips) return;
+    clipboard_ = {};
+    for (const auto& p : params()) {
+        if (p.strip != strip || !processor(p.kind)) continue;
+        const auto key = QString::fromStdString(p.key);
+        clipboard_[key.section('.', 2)] = QJsonValue::fromVariant(values_.value(toName(key)));
+    }
+    copied_ = strip;
+    emit copiedChanged();
+}
+
+void Desk::applyProcessing(int strip, bool reset) {
+    if (!greeted_ || strip < 0 || strip >= kStrips) return;
+    if (!reset && (copied_ < 0 || (copied_ < kPhysicalStrips) != (strip < kPhysicalStrips))) return;
+    QJsonObject changes;
+    for (const auto& p : params()) {
+        if (p.strip != strip || !processor(p.kind)) continue;
+        const auto key = QString::fromStdString(p.key);
+        changes[key] = reset ? defaultValue(p) : clipboard_.value(key.section('.', 2));
+    }
+    // Validate the complete processor chain in a single daemon transaction.
+    flush();
+    applyValues(changes, false);
+    send({{"op", "set"}, {"values", changes}});
 }
 
 void Desk::set(const QString& key, const QVariant& value) {

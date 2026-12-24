@@ -22,6 +22,10 @@ QtObject {
 
     readonly property var channelCounts: [1, 2, 3, 4, 5, 6, 7, 8].map(n => ({ name: String(n), description: n === 1 ? qsTr("Mono") : n === 2 ? qsTr("Stereo") : qsTr("%1 channels").arg(n) }))
 
+    property real wheelStep: 1
+    property real fineStep: 0.1
+    property int holdFrames: 30
+    property int clipFrames: 0
     readonly property string mono: "monospace"
     readonly property int small: 11
     readonly property int body: 13

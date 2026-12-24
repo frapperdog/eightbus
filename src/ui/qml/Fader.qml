@@ -1,7 +1,7 @@
 import QtQuick
 import "."
 
-// Drag, scroll or use the keyboard: arrows 1 dB, Shift+arrows 0.1 dB, Page Up/Down 6 dB, 0 or double-click for 0 dB.
+// Drag, scroll or use the keyboard: arrows 1 dB, Shift+arrows fine adjustment, Page Up/Down 6 dB, 0 or double-click for 0 dB.
 FocusScope {
     id: root
     property real value: 0
@@ -22,7 +22,7 @@ FocusScope {
     Accessible.focusable: true
 
     Keys.onPressed: (event) => {
-        const fine = event.modifiers & Qt.ShiftModifier ? 0.1 : 1
+        const fine = event.modifiers & Qt.ShiftModifier ? Theme.fineStep : 1
         event.accepted = true
         if (event.key === Qt.Key_Up) change(value + fine)
         else if (event.key === Qt.Key_Down) change(value - fine)
@@ -134,6 +134,9 @@ FocusScope {
         }
         onPositionChanged: (mouse) => root.change(Theme.toDb((position(mouse) - grab - root.handle / 2) / root.travel))
         onDoubleClicked: root.change(0)
-        onWheel: (wheel) => root.change(root.value + (wheel.angleDelta.y > 0 ? 1 : -1))
+        onWheel: (wheel) => {
+            const step = wheel.modifiers & Qt.ShiftModifier ? Theme.fineStep : Theme.wheelStep
+            if (wheel.angleDelta.y) root.change(root.value + Math.sign(wheel.angleDelta.y) * step)
+        }
     }
 }

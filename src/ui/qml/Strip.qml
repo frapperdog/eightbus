@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic as Controls
 import "."
 
 Rectangle {
@@ -13,7 +14,41 @@ Rectangle {
     property alias fader: fader
     property alias soundKey: soundKey
     property bool selected: false
+    property bool canHide: true
+    signal hideRequested()
     signal sideways(int step)
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: (point) => context.popup(point.position.x, point.position.y)
+    }
+    Controls.Menu {
+        id: context
+        objectName: "stripMenu" + root.strip
+        width: 214; padding: 5
+        margins: 8
+        background: Rectangle { radius: 6; color: Theme.panel; border.color: Theme.line }
+        component ActionItem: Controls.MenuItem {
+            id: action
+            height: 30
+            contentItem: Text {
+                text: action.text; textFormat: Text.PlainText
+                font.pixelSize: Theme.body; verticalAlignment: Text.AlignVCenter
+                color: action.enabled ? Theme.ink : Theme.quiet
+                opacity: action.enabled ? 1 : 0.6
+            }
+            background: Rectangle { color: action.highlighted ? Theme.line : "transparent"; radius: 3 }
+        }
+        ActionItem { text:qsTr("Copy processing"); onTriggered:desk.copyProcessing(root.strip) }
+        ActionItem {
+            text:qsTr("Paste processing")
+            enabled:desk.copiedStrip >= 0 && (desk.copiedStrip < 5) === root.physical
+            onTriggered:desk.applyProcessing(root.strip, false)
+        }
+        ActionItem { text:qsTr("Reset processing"); onTriggered:desk.applyProcessing(root.strip, true) }
+        ActionItem { text:qsTr("Reset fader to 0 dB"); onTriggered:fader.change(0) }
+        ActionItem { text:qsTr("Rename strip"); onTriggered:Qt.callLater(() => { title.forceActiveFocus(); title.selectAll() }) }
+        ActionItem { text:qsTr("Hide strip"); enabled:root.canHide; onTriggered:root.hideRequested() }
+    }
     signal soundRequested()
 
     // The names of the processors that are changing this strip's sound.

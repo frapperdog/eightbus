@@ -94,8 +94,8 @@ private slots:
             QVERIFY2(QRectF(0, 0, 1280, 720).contains(box), qPrintable(QDebug::toString(now) + QDebug::toString(box)));
             QTest::keyClick(window_, Qt::Key_Tab);
         } while (window_->activeFocusItem() != first && seen.size() < 200);
-        // Strips: name, sound, fader, mute, solo, and 5 device menus. Buses: sound, mute, fader, and 5 device menus. Grid and six header controls.
-        QCOMPARE(seen.size(), 8 * 5 + 5 + 8 * 3 + 5 + 1 + 6);
+        // Strips: name, sound, fader, mute, solo, and 5 device menus. Buses: sound, mute, fader, and 5 device menus. Grid and seven header controls.
+        QCOMPARE(seen.size(), 8 * 5 + 5 + 8 * 3 + 5 + 1 + 7);
         QVERIFY(seen.contains(item("grid")) && seen.contains(item("power")));
     }
 
@@ -423,6 +423,10 @@ private slots:
 
     void survivesAMixerRestart() {
         QTest::mouseClick(window_, Qt::LeftButton, {}, centre(item("power")));
+        if (desk_.preferences().value("confirmStop").toBool()) {
+            QTRY_VERIFY(item("confirmStop") && item("confirmStop")->isVisible());
+            QTest::mouseClick(window_, Qt::LeftButton, {}, centre(item("confirmStop")));
+        }
         QTRY_VERIFY_WITH_TIMEOUT(!desk_.running(), 5000);
         QTRY_VERIFY(item("status")->property("text").toString().contains("stopped"));
         QTest::qWait(1000);
