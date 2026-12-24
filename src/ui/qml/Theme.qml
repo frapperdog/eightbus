@@ -3,15 +3,15 @@ import QtQuick
 
 // Each strip owns one patch-cable colour. It marks the strip's meter and every bus it feeds.
 QtObject {
-    readonly property color ground: "#2b2433"
-    readonly property color panel: "#372e41"
-    readonly property color well: "#211b28"
-    readonly property color line: "#574a63"
-    readonly property color ink: "#f3ecf2"
-    readonly property color quiet: "#b9aac0"
-    readonly property color alarm: "#ff6b5e"
-    readonly property color solo: "#ffd75e"
-    readonly property color busInk: "#e4dbe8"
+    readonly property color ground: "#101114"
+    readonly property color panel: "#1a1c21"
+    readonly property color well: "#0b0d10"
+    readonly property color line: "#596271"
+    readonly property color ink: "#e6e8ec"
+    readonly property color quiet: "#a6afbd"
+    readonly property color alarm: "#f05252"
+    readonly property color solo: "#f5c451"
+    readonly property color busInk: "#d4dae4"
     readonly property var cables: ["#f0a93b", "#ee8055", "#e8739a", "#c48bec", "#929ff5", "#5cbcf0", "#48cbb0", "#a8cf5c"]
 
     readonly property var strips: ["in1", "in2", "in3", "in4", "in5", "v1", "v2", "v3"]

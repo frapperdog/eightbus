@@ -6,7 +6,7 @@ Rectangle {
     required property int strip
     readonly property string key: Theme.strips[strip]
     readonly property bool physical: strip < 5
-    readonly property color tint: Theme.cables[strip]
+    required property color tint
     readonly property string label: desk.values["strip_" + key + "_label"] || Theme.stripTitles[strip]
     readonly property bool muted: desk.values["strip_" + key + "_mute"]
     readonly property bool soloed: desk.values["strip_" + key + "_solo"]

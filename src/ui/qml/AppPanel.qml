@@ -4,6 +4,7 @@ import "."
 
 Rectangle {
     id: root
+    required property var stripColours
     color: Theme.panel
     radius: 6
 
@@ -41,7 +42,7 @@ Rectangle {
             readonly property int strip: Theme.strips.indexOf(app.strip)
             width: ListView.view.width - 10
             height: 44
-            Rectangle { x: 4; y: 8; width: 4; height: 28; radius: 2; color: row.strip < 0 ? Theme.line : Theme.cables[row.strip] }
+            Rectangle { x: 4; y: 8; width: 4; height: 28; radius: 2; color: row.strip < 0 ? Theme.line : root.stripColours[row.strip] }
             Column {
                 x: 16
                 width: 130

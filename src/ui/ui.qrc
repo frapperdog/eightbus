@@ -4,6 +4,7 @@
     <file alias="Theme.qml">qml/Theme.qml</file>
     <file alias="Main.qml">qml/Main.qml</file>
     <file alias="Strip.qml">qml/Strip.qml</file>
+    <file alias="Colours.qml">qml/Colours.qml</file>
     <file alias="RouteGrid.qml">qml/RouteGrid.qml</file>
     <file alias="BusControls.qml">qml/BusControls.qml</file>
     <file alias="AppPanel.qml">qml/AppPanel.qml</file>

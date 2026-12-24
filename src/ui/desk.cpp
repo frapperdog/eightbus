@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QNetworkInterface>
 #include <QProcess>
+#include <QSettings>
 #include <QUrl>
 #include <algorithm>
 #include <cmath>
@@ -283,3 +284,12 @@ void Desk::updateSolo() {
 }
 
 }  // namespace eightbus
+
+// Appearance belongs to this desktop, independent of mixer scenes and the daemon.
+QStringList eightbus::Desk::barColours(const QString& slotName) const {
+    return QSettings("eightbus", "appearance").value(slotName).toStringList();
+}
+
+void eightbus::Desk::saveBarColours(const QString& slotName, const QStringList& colours) {
+    QSettings("eightbus", "appearance").setValue(slotName, colours);
+}

@@ -4,6 +4,7 @@ import "."
 // The processors of one strip or bus, the shared effects, or the extras.
 FocusScope {
     id: root
+    required property var stripColours
     property string owner: ""          // "strip.in1", "bus.A1", "effects" or "extras"
     signal closed()
 
@@ -106,7 +107,7 @@ FocusScope {
     }
 
     Rectangle { anchors.fill: parent; color: Theme.panel; radius: 6 }
-    Rectangle { visible: root.isStrip; width: parent.width; height: 4; color: Theme.cables[Math.max(0, root.strip)] }
+    Rectangle { visible: root.isStrip; width: parent.width; height: 4; color: root.stripColours[Math.max(0, root.strip)] }
     Text {
         x: 14; y: 13
         width: 110

@@ -19,7 +19,8 @@ Window {
         if (selected === owner) return closeSound()
         cameFrom = key
         selected = owner
-        sound.forceActiveFocus(Qt.TabFocusReason)
+        if (owner === "colours") colours.forceActiveFocus(Qt.TabFocusReason)
+        else sound.forceActiveFocus(Qt.TabFocusReason)
     }
     function closeSound() {
         selected = ""
@@ -46,6 +47,7 @@ Window {
             Strip {
                 required property int index
                 strip: index
+                tint: colours.current[index]
                 objectName: "strip" + index
                 x: index * window.step
                 width: window.step - 6
@@ -57,6 +59,7 @@ Window {
         }
     }
     RouteGrid {
+        stripColours: colours.current
         id: grid
         objectName: "grid"
         x: window.edge
@@ -70,6 +73,7 @@ Window {
         enabled: desk.running
     }
     AppPanel {
+        stripColours: colours.current
         id: appPanel
         visible: window.selected === ""
         x: window.width - window.busWidth - window.edge
@@ -79,11 +83,20 @@ Window {
         opacity: strips.opacity
         enabled: desk.running
     }
+    Colours {
+        id: colours
+        objectName: "colours"
+        visible: window.selected === "colours"
+        x: appPanel.x; y: appPanel.y
+        width: appPanel.width; height: appPanel.height
+        onClosed: window.closeSound()
+    }
     SoundPanel {
+        stripColours: colours.current
         id: sound
         objectName: "sound"
-        visible: window.selected !== ""
-        owner: window.selected
+        visible: window.selected !== "" && !colours.visible
+        owner: colours.visible ? "" : window.selected
         x: appPanel.x
         y: appPanel.y
         width: appPanel.width
@@ -119,7 +132,7 @@ Window {
         Text { anchors.verticalCenter: parent.verticalCenter; text: "Eightbus"; color: Theme.ink; font.pixelSize: Theme.title; font.weight: Font.DemiBold }
         Rectangle {
             visible: desk.soloActive
-            x: 180
+            x: 110
             anchors.verticalCenter: parent.verticalCenter
             width: soloText.implicitWidth + 20; height: 26; radius: 4
             color: Theme.solo
@@ -147,6 +160,15 @@ Window {
                     : qsTr("Running. Sound continues when you close this window.")
                 color: desk.problem !== "" || !desk.running || !desk.audio ? Theme.alarm : Theme.quiet
                 font.pixelSize: Theme.small
+            }
+            Key {
+                id: coloursKey
+                objectName: "coloursKey"
+                text: qsTr("Colours")
+                tint: Theme.busInk
+                accent: true
+                on: colours.visible
+                onToggled: window.openSound("colours", coloursKey)
             }
             Key {
                 id: effectsKey

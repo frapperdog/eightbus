@@ -5,6 +5,7 @@ import "."
 // One Tab stop. Arrows move, Space plugs, + and - set the route's own gain, 0 resets it.
 FocusScope {
     id: root
+    required property var stripColours
     property real columnStep: 92
     property real columnWidth: 86
     property real rowHeight: 34
@@ -68,7 +69,7 @@ FocusScope {
             x: index * root.columnStep + root.columnWidth / 2 - 1.5
             width: 3
             height: (last + 0.5) * root.rowHeight
-            color: Theme.cables[index]
+            color: root.stripColours[index]
             opacity: desk.values["strip_" + Theme.strips[index] + "_mute"] ? 0.3 : 1
         }
     }
@@ -95,7 +96,7 @@ FocusScope {
             Rectangle {
                 anchors.centerIn: parent
                 width: 20; height: 20; radius: 10
-                color: cell.plugged ? Theme.cables[cell.s] : Theme.well
+                color: cell.plugged ? root.stripColours[cell.s] : Theme.well
                 border.width: cell.current ? 3 : 2
                 border.color: cell.current ? Theme.ink : cell.plugged ? Theme.ground : hover.containsMouse ? Theme.quiet : Theme.line
                 Rectangle { visible: cell.plugged; anchors.centerIn: parent; width: 6; height: 6; radius: 3; color: Theme.well }
