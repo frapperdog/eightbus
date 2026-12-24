@@ -67,20 +67,23 @@ Desk::Desk(QObject* parent) : QObject(parent) {
     }
     preferences_["login"] = QFile::exists(loginPath()) ? 1 : 0;
     decay_ = preferences_["decay"].toDouble() / 30;
+    // In one go: Qt rebuilds its whole table for every name added alone, which took seconds.
+    QVariantHash start;
     for (const Param& p : params())
-        values_.insert(toName(QString::fromStdString(p.key)), p.type == ParamType::Switch ? QVariant(p.def != 0)
+        start.insert(toName(QString::fromStdString(p.key)), p.type == ParamType::Switch ? QVariant(p.def != 0)
                        : p.type == ParamType::Choice ? QVariant(QString::fromLatin1(p.choices[static_cast<std::size_t>(p.def)].data())) : QVariant(p.def));
     for (int s = 0; s < kStrips; ++s) {
         const QString base = "strip_" + QString::fromLatin1(kStripNames[s].data());
-        values_.insert(base + "_label", QString());
-        if (s < kPhysicalStrips) values_.insert(base + "_device", QString());
+        start.insert(base + "_label", QString());
+        if (s < kPhysicalStrips) start.insert(base + "_device", QString());
     }
-    for (int b = 0; b < kHardwareBuses; ++b) values_.insert("bus_" + QString::fromLatin1(kBusNames[b].data()) + "_device", QString());
+    for (int b = 0; b < kHardwareBuses; ++b) start.insert("bus_" + QString::fromLatin1(kBusNames[b].data()) + "_device", QString());
     for (int n = 1; n <= kNetworkStreams; ++n)
-        for (const char* name : {"net_in_%1_name", "net_in_%1_from", "net_out_%1_name", "net_out_%1_to"}) values_.insert(QString(name).arg(n), QString());
+        for (const char* name : {"net_in_%1_name", "net_in_%1_from", "net_out_%1_name", "net_out_%1_to"}) start.insert(QString(name).arg(n), QString());
     for (const Param& p : params())
         if (p.kind == ParamKind::StripGain || p.kind == ParamKind::StripMute || p.kind == ParamKind::StripSolo || p.kind == ParamKind::BusGain || p.kind == ParamKind::BusMute)
-            values_.insert("midi_" + toName(QString::fromStdString(p.key)), QString());
+            start.insert("midi_" + toName(QString::fromStdString(p.key)), QString());
+    values_.insert(start);
     before_.fill(kSilence);
     after_.fill(kSilence);
     bus_.fill(kSilence);
