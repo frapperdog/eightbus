@@ -46,8 +46,8 @@ ComboBox {
         font.pixelSize: Theme.small
     }
     background: Rectangle {
-        radius: 4
-        color: Theme.well
+        radius: 5
+        color: root.hovered || root.popup.visible ? Qt.tint(Theme.well, Qt.alpha(root.current.colour, 0.14)) : Theme.well
         border.width: root.activeFocus ? 2 : 1
         border.color: root.activeFocus ? Theme.ink : Theme.line
     }
@@ -73,11 +73,15 @@ ComboBox {
                 text: "\u2713"; color: Theme.ink; font.pixelSize: Theme.body
             }
         }
-        background: Rectangle { color: item.highlighted ? Theme.line : "transparent"; radius: 3 }
+        background: Rectangle {
+            color: item.highlighted ? Qt.alpha(item.modelData.colour, 0.20)
+                 : item.modelData.place === root.place ? Qt.alpha(item.modelData.colour, 0.09) : "transparent"
+            radius: 5
+        }
     }
     popup: Popup {
         y: root.height + 2
-        width: 168
+        width: 190
         implicitHeight: contentItem.implicitHeight + 8
         padding: 4
         margins: 8
@@ -87,6 +91,6 @@ ComboBox {
             model: root.popup.visible ? root.delegateModel : null
             currentIndex: root.highlightedIndex
         }
-        background: Rectangle { color: Theme.panel; border.color: Theme.line; radius: 5 }
+        background: Rectangle { color: Theme.panel; border.color: Theme.line; radius: 7 }
     }
 }

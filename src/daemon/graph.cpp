@@ -99,6 +99,54 @@ struct Graph::OwnLink {
     }
 };
 
+// A separate, input-only filter for a visible playback stream. No audio leaves this
+// node. Ports are fixed before connecting and only the atomic peak crosses threads.
+namespace {
+struct PeakTap {
+    pw_filter* filter = nullptr;
+    spa_hook hook{};
+    std::array<void*, kBusChannels> inputs{};
+    std::atomic<float> peak{0};
+    QString name;
+    PeakTap(pw_core* core, uint64_t serial, int channels) : name("eightbus.peak." + QString::number(serial)) {
+        const auto n = name.toUtf8();
+        filter = pw_filter_new(core, n.constData(), pw_properties_new(
+            PW_KEY_NODE_NAME, n.constData(), PW_KEY_NODE_DESCRIPTION, "Eightbus peak meter",
+            PW_KEY_NODE_AUTOCONNECT, "false", PW_KEY_NODE_PASSIVE, "true", PW_KEY_NODE_VIRTUAL, "true",
+            PW_KEY_MEDIA_CLASS, "Audio/Filter", nullptr));
+        if (!filter) return;
+        static const pw_filter_events events = [] {
+            pw_filter_events e{};
+            e.version = PW_VERSION_FILTER_EVENTS;
+            e.process = [](void* data, spa_io_position* pos) {
+                if (!pos) return;
+                auto& tap = *static_cast<PeakTap*>(data);
+                const uint32_t frames = pos->clock.duration;
+                float high = 0;
+                for (auto* port : tap.inputs) {
+                    if (!port) continue;
+                    auto* samples = static_cast<const float*>(pw_filter_get_dsp_buffer(port, frames));
+                    if (samples)
+                        for (uint32_t i = 0; i < frames; ++i) high = std::max(high, std::abs(samples[i]));
+                }
+                Meters::raise(tap.peak, high);
+            };
+            return e;
+        }();
+        pw_filter_add_listener(filter, &hook, &events, this);
+        for (int i = 0; i < std::min(channels, kBusChannels); ++i)
+            inputs[i] = pw_filter_add_port(filter, PW_DIRECTION_INPUT, PW_FILTER_PORT_FLAG_MAP_BUFFERS, sizeof(void*),
+                pw_properties_new(PW_KEY_FORMAT_DSP, "32 bit float mono audio", PW_KEY_PORT_NAME,
+                                  qPrintable(QString("peak_%1").arg(i)), PW_KEY_PORT_PASSIVE, "true", nullptr), nullptr, 0);
+        if (pw_filter_connect(filter, PW_FILTER_FLAG_RT_PROCESS, nullptr, 0) < 0) {
+            pw_filter_destroy(filter);
+            filter = nullptr;
+        }
+    }
+    ~PeakTap() { if (filter) pw_filter_destroy(filter); }
+};
+}  // namespace
+
 // One app's playback stream, watched for its name, volume and mute.
 struct Graph::Stream {
     Graph* graph;
@@ -106,10 +154,11 @@ struct Graph::Stream {
     spa_hook hook{};
     App app;
     std::optional<int> wanted;   // where we sent it
+    std::unique_ptr<PeakTap> tap;
     QTimer verify;
     int checks = 0;
     bool repair = false;
-    bool met = false;
+    bool met = false, muteApplied = false, volumeApplied = false;
     qint64 since = QDateTime::currentMSecsSinceEpoch();
     std::vector<float> balance;  // per channel, 1 for the loudest. Kept at zero volume too.
 
@@ -158,8 +207,20 @@ struct Graph::Stream {
             app.movable = all["node.dont-move"] != "true" && all[PW_KEY_NODE_DONT_RECONNECT] != "true";
             if (app.movable && graph->home_) wanted = graph->home_(app);
             if (wanted) graph->sendTarget(*this);
+            restoreLevels();
         }
         emit graph->appsChanged();
+    }
+    void restoreLevels() {
+        if (!met || (muteApplied && volumeApplied) || !graph->profile_) return;
+        const auto p = graph->profile_(app.key);
+        if (!muteApplied && p["mute"].toBool()) setMute(true);
+        if (!volumeApplied && !balance.empty()) {
+            volumeApplied = true;
+            if (p.contains("volume")) setVolume(p["volume"].toDouble() / 100);
+        }
+        if (!muteApplied && p.contains("mute") && !p["mute"].toBool()) setMute(false);
+        muteApplied = true;
     }
     void onProps(const spa_pod* pod) {
         if (const spa_pod_prop* p = spa_pod_find_prop(pod, nullptr, SPA_PROP_mute)) spa_pod_get_bool(&p->value, &app.mute);
@@ -172,6 +233,7 @@ struct Graph::Stream {
                 for (uint32_t i = 0; i < n; ++i) balance[i] = values[i] / loudest;
             // Desktop sliders show the cube root of the linear volume.
             app.volume = std::cbrt(loudest);
+            restoreLevels();
         }
         emit graph->appsChanged();
     }
@@ -366,6 +428,10 @@ void Graph::onProcess(void* data, spa_io_position* position) {
     float* out[kOutputPorts];
     for (int i = 0; i < kInputPorts; ++i) in[i] = static_cast<const float*>(pw_filter_get_dsp_buffer(self->inPorts_[i], frames));
     for (int i = 0; i < kOutputPorts; ++i) out[i] = static_cast<float*>(pw_filter_get_dsp_buffer(self->outPorts_[i], frames));
+#ifdef SPA_IO_CLOCK_FLAG_XRUN_RECOVER
+    if (position->clock.flags & SPA_IO_CLOCK_FLAG_XRUN_RECOVER)
+        self->xruns_.fetch_add(1, std::memory_order_relaxed);
+#endif
     self->engine_.process(in, out, static_cast<int>(frames), position->clock.rate.denom);
     self->readMidi();
 }
@@ -612,6 +678,28 @@ void Graph::reconcileLinks() {
         }
     }
 
+    // Meter links must neither wake paused streams nor count as playback routes.
+    std::set<PortPair> passive;
+    int available = 32;
+    for (auto& [id, stream] : streams_) {
+        if (!meterApps_ || !stream->app.serial || available == 0) {
+            stream->tap.reset();
+            continue;
+        }
+        const auto from = portsOf(id, true);
+        if (from.empty()) continue;
+        --available;
+        if (!stream->tap) stream->tap = std::make_unique<PeakTap>(core_, stream->app.serial, int(from.size()));
+        if (!stream->tap->filter) continue;
+        const uint32_t node = pw_filter_get_node_id(stream->tap->filter);
+        if (node == PW_ID_ANY || !meterNode(node)) continue;
+        for (const auto to : portsOf(node, false)) {
+            const auto& name = ports_.at(to).name;
+            for (int i = 0; i < std::min(int(from.size()), kBusChannels); ++i)
+                if (name == QString("peak_%1").arg(i) && !ports_.at(from[i]).midi) passive.insert({from[i], to});
+        }
+    }
+    wanted.insert(passive.begin(), passive.end());
     std::erase_if(ownLinks_, [&](const auto& item) { return !wanted.contains(item.first); });
     std::erase_if(retryAt_, [&](const auto& item) { return !wanted.contains(item.first); });
 
@@ -620,6 +708,7 @@ void Graph::reconcileLinks() {
         if (ownLinks_.contains(pair)) continue;
         if (const auto it = retryAt_.find(pair); it != retryAt_.end() && it->second > now) continue;
         pw_properties* props = pw_properties_new(nullptr, nullptr);
+        if (passive.contains(pair)) pw_properties_set(props, PW_KEY_LINK_PASSIVE, "true");
         pw_properties_setf(props, PW_KEY_LINK_OUTPUT_PORT, "%u", pair.first);
         pw_properties_setf(props, PW_KEY_LINK_INPUT_PORT, "%u", pair.second);
         auto* proxy = static_cast<pw_proxy*>(
@@ -648,19 +737,47 @@ void Graph::setMidi(bool on) {
     changed();
 }
 
+void Graph::monitorApps(bool enabled) {
+    if (meterApps_ == enabled) return;
+    meterApps_ = enabled;
+    changed();
+}
+
+bool Graph::meterNode(uint32_t id) const {
+    const auto node = nodes_.find(id);
+    if (node == nodes_.end() || !node->second.name.startsWith("eightbus.peak.")) return false;
+    return std::any_of(streams_.begin(), streams_.end(), [id](const auto& item) {
+        const auto& tap = item.second->tap;
+        return tap && tap->filter && pw_filter_get_node_id(tap->filter) == id;
+    });
+}
+
+QJsonObject Graph::takeAppPeaks() {
+    QJsonObject result;
+    if (meterApps_) for (const auto& [id, stream] : streams_) {
+        if (!stream->tap || !stream->tap->filter) continue;
+        const float peak = Meters::take(stream->tap->peak);
+        result[QString::number(stream->app.serial)] = std::round(200 * std::log10(std::max<double>(peak, 1e-5))) / 10;
+    }
+    return result;
+}
+
 void Graph::reconcileStreams() {
     std::erase_if(streams_, [&](const auto& item) { return !nodes_.contains(item.first); });
     for (const auto& [id, node] : nodes_) {
         if (node.mediaClass != "Stream/Output/Audio" || streams_.contains(id)) continue;
         auto* proxy = static_cast<pw_proxy*>(pw_registry_bind(registry_, id, PW_TYPE_INTERFACE_Node, PW_VERSION_NODE, 0));
-        if (proxy) streams_[id] = std::make_unique<Stream>(this, id, proxy);
+        if (proxy) {
+            streams_[id] = std::make_unique<Stream>(this, id, proxy);
+            if (meterApps_) changed();
+        }
     }
     std::map<uint32_t, int> stripOf;
     for (const auto& device : virtualDevices())
         if (const auto id = device.sink ? findNode(device.name) : std::nullopt) stripOf[*id] = device.index;
     std::map<uint32_t, std::set<uint32_t>> byStream;
     for (const auto& [id, link] : links_)
-        if (streams_.contains(link.outNode)) byStream[link.outNode].insert(link.inNode);
+        if (streams_.contains(link.outNode) && !meterNode(link.inNode)) byStream[link.outNode].insert(link.inNode);
     for (auto& [id, stream] : streams_) {
         const auto& linked = byStream[id];
         App& app = stream->app;
@@ -719,7 +836,7 @@ std::optional<uint32_t> Graph::destination(int strip) const {
 std::set<uint32_t> Graph::peers(uint32_t id) const {
     std::set<uint32_t> result;
     for (const auto& [key, link] : links_)
-        if (link.outNode == id) result.insert(link.inNode);
+        if (link.outNode == id && !meterNode(link.inNode)) result.insert(link.inNode);
     return result;
 }
 

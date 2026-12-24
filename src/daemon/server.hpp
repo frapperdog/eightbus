@@ -1,6 +1,7 @@
 // The control socket: one JSON object per line. See docs/architecture.md, section 6.
 #pragma once
 #include <QJsonArray>
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -34,7 +35,7 @@ private:
         bool changes = false;
         bool devices = false;
         bool apps = false;
-        bool meters = false;
+        bool meters = false, peaks = false;
         bool extras = false;
     };
     void accept();
@@ -53,6 +54,9 @@ private:
     Extras& extras_;
     Assignments& assignments_;
     Meters& meters_;
+    void syncTaps();
+    QElapsedTimer cpuClock_;
+    qint64 lastCpu_ = -1;
     QTimer meterTimer_;
     QLocalServer server_;
     std::map<QLocalSocket*, Client> clients_;

@@ -213,6 +213,9 @@ Window {
         AppPanel {
             stripColours: colours.current
             id: appPanel
+            readonly property bool watching: visible && window.visibility !== Window.Minimized && !showSaved && desk.preferences.appPeaks === 1
+            onWatchingChanged: desk.watchApps(watching)
+            Component.onCompleted: desk.watchApps(watching)
             canDrop: layoutPanel.strips.some(i => i >= 5)
             dropPlace: dropLayer.over < 0 ? "" : Theme.strips[dropLayer.over]
             objectName: "appPanel"

@@ -5,12 +5,14 @@
 #include <pipewire/pipewire.h>
 
 #include <QObject>
+#include <QJsonObject>
 #include <QSocketNotifier>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <functional>
 #include <map>
 #include <memory>
@@ -67,6 +69,9 @@ public:
     void bindBus(int bus, const QString& nodeName);
 
     int sampleRate() const { return engine_.rate(); }
+    int xruns() const { return xruns_.load(std::memory_order_relaxed); }
+    void monitorApps(bool enabled);
+    QJsonObject takeAppPeaks();
     int quantum() const { return engine_.frames(); }
     bool connected() const { return core_ != nullptr; }
     bool stripConnected(int strip) const;
@@ -82,6 +87,8 @@ public:
         return std::any_of(clients_.begin(), clients_.end(), [serial](const auto& c) { return c.second == serial; });
     }
     // Asked once for every new stream: the strip it belongs in, -1 for the desktop's choice, or nothing to leave it alone.
+    using ProfileLookup = std::function<QJsonObject(const QString&)>;
+    void setProfileLookup(ProfileLookup lookup) { profile_ = std::move(lookup); }
     using Home = std::function<std::optional<int>(const App&)>;
     void setHome(Home home) { home_ = std::move(home); }
 
@@ -129,6 +136,7 @@ private:
     void dropStale();
     void reconcile();
     void reconcileLinks();
+    bool meterNode(uint32_t id) const;
     void reconcileStreams();
     void sendTarget(Stream& stream);
     void checkLinked(Stream& stream);
@@ -142,6 +150,8 @@ private:
     void linkPlayback(std::set<PortPair>& wanted, int bus, uint32_t node) const;
     void roundtrip();
 
+    bool meterApps_ = false;
+    std::atomic<int> xruns_{0};
     Engine& engine_;
     pw_main_loop* loop_ = nullptr;
     pw_context* context_ = nullptr;
@@ -173,6 +183,7 @@ private:
     std::map<uint32_t, std::unique_ptr<Stream>> streams_;
     std::map<uint32_t, uint64_t> clients_;  // serial numbers
     std::unique_ptr<Metadata> metadata_;  // the session manager's notes on where streams should go
+    ProfileLookup profile_;
     Home home_;
     std::map<QString, pw_proxy*> created_;
     std::vector<pw_proxy*> stale_;  // devices that vanished, waiting to be freed

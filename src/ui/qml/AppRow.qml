@@ -10,6 +10,9 @@ Item {
     readonly property bool stream: row.kind === "stream"
     readonly property color colour: panel.placeColour(row.place)
 
+    readonly property bool showPeak: desk.preferences?.appPeaks === 1 && !!desk.profilesAvailable
+    readonly property bool pending: row.streams.some(s => s.route === "moving")
+    readonly property bool failed: row.streams.some(s => s.route === "unconfirmed")
     height: stream ? 38 : 44
     opacity: panel.dragged && panel.dragged.app === row.app && (panel.dragged.stream < 0 || panel.dragged.stream === row.stream) ? 0.4 : 1
     Keys.onMenuPressed: panel.openMenu(row, picker, picker.width / 2, picker.height)
@@ -60,7 +63,7 @@ Item {
         }
         Text {
             width: parent.width; textFormat: Text.PlainText; elide: Text.ElideRight
-            text: root.row.note; color: Theme.quiet; font.pixelSize: Theme.small
+            text: root.row.note; color: root.failed ? Theme.solo : root.pending ? root.colour : Theme.quiet; font.pixelSize: Theme.small
         }
     }
     MouseArea {
@@ -121,8 +124,20 @@ Item {
         on: root.row.mute
         onToggled: root.panel.mute(root.row, !root.row.mute)
     }
+    Item {
+        visible: root.showPeak
+        x: volume.x + 7; y: parent.height - 8; height: 4; width: volume.width - 14
+        readonly property real db: visible ? Math.max(-100, ...root.row.streams.map(s => desk.appPeak(s.serial, desk.meterTick))) : -100
+        Rectangle { anchors.fill: parent; color: Theme.well; radius: 2 }
+        Rectangle {
+            width: parent.width * Math.min(1, Math.max(0, (parent.db + 60) / 60))
+            height: parent.height; radius: 2
+            color: parent.db >= 0 ? "#ff595e" : parent.db >= -6 ? "#ffc457" : "#56d58a"
+        }
+    }
     Slider {
         id: volume
+        anchors.verticalCenterOffset: root.showPeak ? -3 : 0
         objectName: "appVolume"
         x: 366
         width: percent.x - x - 2
@@ -132,7 +147,7 @@ Item {
         // The volumes of all its streams when the drag began. They keep their proportions.
         property var held: null
         onPressedChanged: held = pressed ? root.panel.volumesOf(root.row) : null
-        onMoved: { settling.restart(); root.panel.setVolume(held || root.panel.volumesOf(root.row), value) }
+        onMoved: { settling.restart(); root.panel.setVolume(held || root.panel.volumesOf(root.row), value, root.row) }
         // Follow the app, except while it is being dragged and until the mixer has caught up.
         Timer { id: settling; interval: 300 }
         Binding { target: volume; property: "value"; value: Math.min(100, root.row.volume); when: !volume.pressed && !settling.running; restoreMode: Binding.RestoreNone }

@@ -11,8 +11,13 @@ Item {
         property var values: ({})
         property bool running: true
         property int count: 0
+        property bool profilesAvailable: true
+        property var preferences: ({appPeaks: 0})
+        property var last: ({})
+        function themeIcon(name) { return "" }
         signal appReply(int id, string error, int skipped, int total)
-        function run(op, args) { return ++count }
+        function run(op, args) { last = { op, args }; return ++count }
+        function set(key, value) {}
     }
     AppPanel {
         id: panel
@@ -31,6 +36,37 @@ Item {
             panel.notice = ""
             desk.count = 0
             desk.apps = [stream("81", "moving")]
+        }
+        function test_profileSaveAndReset() {
+            panel.editProfile(panel.apps[0])
+            const editor = findChild(panel, "appProfile")
+            verify(editor.visible)
+            editor.saveVolume = true
+            editor.saveMute = true
+            editor.save()
+            compare(desk.last.op, "app.profile")
+            compare(desk.last.args.app, "chat")
+            compare(desk.last.args.profile.volume, 50)
+            compare(desk.last.args.profile.mute, false)
+            desk.appReply(desk.count, "", 0, 0)
+            tryCompare(editor, "visible", false)
+            panel.editProfile(panel.apps[0])
+            editor.save()
+            compare(Object.keys(desk.last.args.profile).length, 0)
+            desk.appReply(desk.count, "", 0, 0)
+        }
+        function test_onlyRememberAppWideControls() {
+            const s = stream("81", "connected")
+            s.profile = {volume: 50, mute: false}
+            desk.apps = [s]
+            panel.mute(panel.apps[0], true)
+            compare(desk.last.op, "app.level")
+            compare(desk.last.args.field, "mute")
+            compare(desk.last.args.value, true)
+            panel.setVolume(panel.volumesOf(panel.apps[0]), 60, panel.apps[0])
+            compare(desk.last.args.value, 60)
+            panel.mute(panel.describeStream(panel.apps[0], s, 1), false)
+            compare(desk.count, 2)
         }
         function test_onlyConfirmedLinksShowSuccess() {
             panel.send(panel.apps[0], "v3")

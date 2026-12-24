@@ -10,6 +10,7 @@
     <file alias="Colours.qml">qml/Colours.qml</file>
     <file alias="RouteGrid.qml">qml/RouteGrid.qml</file>
     <file alias="BusControls.qml">qml/BusControls.qml</file>
+    <file alias="AppProfile.qml">qml/AppProfile.qml</file>
     <file alias="AppPanel.qml">qml/AppPanel.qml</file>
     <file alias="AppRow.qml">qml/AppRow.qml</file>
     <file alias="SavedAppRow.qml">qml/SavedAppRow.qml</file>

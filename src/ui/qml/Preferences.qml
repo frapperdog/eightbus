@@ -14,7 +14,7 @@ Window {
     signal openPanel(string panel)
     property int page: 0
     property string failure: ""
-    readonly property var pages: [qsTr("General"), qsTr("Appearance"), qsTr("Metering"), qsTr("Audio"), qsTr("Controls"), qsTr("About")]
+    readonly property var pages: [qsTr("General"), qsTr("Appearance"), qsTr("Metering"), qsTr("Diagnostics"), qsTr("Controls"), qsTr("About")]
     readonly property bool formatKnown: desk.running && desk.audio && desk.sampleRate > 0 && desk.quantum > 0
     function save(key, n) {
         failure = desk.option(key, n) ? "" : qsTr("Could not save this setting. Check permissions and the installed app.")
@@ -101,11 +101,12 @@ Window {
                 Note { text: qsTr("Colours follow strips, faders and routes. Signal meters always use green, amber and red.") }
             }
             Column {
-                width: parent.width; visible: prefs.page === 2; spacing: 8
+                width: parent.width; visible: prefs.page === 2; spacing: 5
                 Choice { label: qsTr("Peak hold"); option: "hold"; numbers:[0,500,1000,2000,5000]; labels:["Off","0.5 s","1 s","2 s","5 s"] }
                 Choice { label: qsTr("Decay (dB/s)"); option: "decay"; numbers:[10,20,30,40]; labels:numbers.map(String) }
                 Choice { label: qsTr("Clear clip warning"); option: "clip"; numbers:[0,2,5,10]; labels:["Manual","2 s","5 s","10 s"] }
-                Note { text: qsTr("Click a peak readout to clear it immediately. Automatic reset starts after the last full-scale reading.") }
+                Choice { label: qsTr("App peak meters"); option: "appPeaks" }
+                Note { text: qsTr("Click a peak to clear it. App meters monitor playback only while the Playing list is visible.") }
                 Row {
                     spacing: 16
                     Repeater {
@@ -120,13 +121,52 @@ Window {
                     }
                 }
             }
-            Column {
-                width: parent.width; visible: prefs.page === 3; spacing: 7
-                Line { label: "PipeWire"; info: desk.running && desk.audio ? qsTr("Connected") : qsTr("Offline") }
-                Line { label: qsTr("Sample rate"); info: prefs.formatKnown ? desk.sampleRate + " Hz" : "—" }
-                Line { label: qsTr("Buffer size"); info: prefs.formatKnown ? desk.quantum + qsTr(" frames") : "—" }
-                Line { label: qsTr("One buffer"); info: prefs.formatKnown ? (1000 * desk.quantum / desk.sampleRate).toFixed(2) + " ms" : "—" }
-                Note { text: prefs.formatKnown ? qsTr("Last audio cycle reported by the mixer. Device, processing and round-trip delays are additional.") : qsTr("Waiting for audio format data. If you upgraded, restart the updated mixer when convenient.") }
+            Item {
+                id: diagnostics
+                objectName: "diagnostics"
+                anchors.fill: parent; visible: prefs.page === 3
+                readonly property var stats: desk.diagnostics || ({})
+                readonly property var delays: stats.added || ({})
+                readonly property bool online: desk.running && desk.audio
+                readonly property color teal: "#5ddbc5"
+                component Reading: Rectangle {
+                    required property string label
+                    required property string reading
+                    property color tint: Theme.ink
+                    width: (diagnostics.width - 16) / 3; height: 69
+                    color: Theme.ground; radius: 5
+                    Text { x: 12; y: 10; text: parent.label; font.pixelSize: Theme.small; color: Theme.quiet }
+                    Text { x: 12; y: 30; width: parent.width - 20; text: parent.reading; color: parent.tint
+                        font.pixelSize: 17; font.family: Theme.mono; font.weight: Font.DemiBold
+                        minimumPixelSize: 12; fontSizeMode: Text.Fit }
+                }
+                Grid {
+                    columns: 3; spacing: 8
+                    Reading { label: "PipeWire"; reading: diagnostics.online ? qsTr("Online") : qsTr("Offline")
+                        tint: diagnostics.online ? diagnostics.teal : Theme.quiet }
+                    Reading { label: qsTr("Sample rate"); reading: prefs.formatKnown ? desk.sampleRate + " Hz" : "—" }
+                    Reading { label: qsTr("Buffer size"); reading: prefs.formatKnown ? desk.quantum + qsTr(" frames") : "—" }
+                    Reading { label: qsTr("One buffer"); reading: prefs.formatKnown ? (1000 * desk.quantum / desk.sampleRate).toFixed(2) + " ms" : "—" }
+                    Reading { label: qsTr("Mixer CPU"); reading: desk.running && diagnostics.stats.cpu >= 0 ? diagnostics.stats.cpu.toFixed(1) + "%" : "—" }
+                    Reading { label: qsTr("Mixer xruns"); reading: desk.running && diagnostics.stats.xruns !== undefined ? String(diagnostics.stats.xruns) : "—"
+                        tint: diagnostics.stats.xruns > 0 ? Theme.solo : Theme.ink }
+                }
+                Text { y: 162; text: qsTr("Added processing delay"); color: Theme.ink; font.pixelSize: Theme.body; font.bold: true }
+                Row {
+                    y: 188; spacing: 6
+                    Repeater {
+                        model: 5
+                        Rectangle {
+                            required property int index
+                            readonly property real ms: diagnostics.delays["in" + (index+1)] || 0
+                            width: (diagnostics.width - 24) / 5; height: 40; radius: 4; color: Theme.ground
+                            Text { anchors.centerIn: parent; color: parent.ms > 0 ? diagnostics.teal : Theme.quiet
+                                font.pixelSize: 11; text: "IN" + (parent.index + 1) + "  " +
+                                    (diagnostics.online && diagnostics.stats.added ? parent.ms + " ms" : "—") }
+                        }
+                    }
+                }
+                Note { y: 238; text: qsTr("CPU is measured against one core. Xruns count missed mixer cycles since startup. One buffer excludes device and round-trip delays.") }
             }
             Column {
                 width: parent.width; visible: prefs.page === 4; spacing: 10

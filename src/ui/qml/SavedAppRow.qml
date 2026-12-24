@@ -9,6 +9,11 @@ Item {
     readonly property color colour: panel.placeColour(row.place)
 
     height: 44
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        enabled: !!desk.profilesAvailable
+        onTapped: root.panel.editProfile(root.row)
+    }
     Rectangle { x: 2; y: 7; width: 4; height: 30; radius: 2; color: root.colour }
     AppIcon { x: 14; anchors.verticalCenter: parent.verticalCenter; source: root.row.image; opacity: root.row.running ? 1 : 0.6 }
     Column {

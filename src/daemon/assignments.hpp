@@ -8,6 +8,7 @@
 #include <set>
 
 #include "daemon/graph.hpp"
+#include "daemon/profiles.hpp"
 
 namespace eightbus {
 
@@ -15,6 +16,11 @@ class Assignments : public QObject {
     Q_OBJECT
 public:
     Assignments(Graph& graph, QString path);
+
+    ~Assignments() override;
+    QJsonObject profile(const QString& key) const { return profiles_.get(key); }
+    bool setProfile(const QString& key, const QJsonObject& p);
+    bool adjust(const QString& key, const QString& field, QJsonValue value);
 
     // All of these return an empty object on success, otherwise the error.
     // Moves one stream.
@@ -50,6 +56,8 @@ private:
 
     Graph& graph_;
     QString path_;
+    Profiles profiles_;
+    QTimer saveLevels_;
     std::map<QString, Saved> saved_;
     std::map<QString, Visit> visits_;
 };

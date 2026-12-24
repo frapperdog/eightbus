@@ -34,5 +34,10 @@ MenuItem {
             text: "\u2713"; color: Theme.ink; font.pixelSize: Theme.body
         }
     }
-    background: Rectangle { color: root.highlighted ? Theme.line : "transparent"; radius: 3 }
+    background: Rectangle {
+        radius: 5
+        color: root.highlighted ? Qt.tint(Theme.panel, Qt.rgba(0.62, 0.75, 0.85, 0.16)) : "transparent"
+        Rectangle { x: 1; width: 2; height: 15; anchors.verticalCenter: parent.verticalCenter; radius: 1
+            visible: root.highlighted; color: root.dot.a > 0 ? root.dot : Theme.busInk }
+    }
 }

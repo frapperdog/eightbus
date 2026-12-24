@@ -67,6 +67,20 @@ The **Apps** panel lists every app that plays sound, with its own icon and the c
 - **Right-click** an app for all of its actions in one menu. **Undo** at the bottom takes back the last change.
 - **Saved** lists the remembered apps, running or not. Change where they go or forget them there.
 
+### App preferences
+
+Right-click an app in **Playing** and choose **App preferences…**. You can also right-click a bookmarked app in **Saved** when it is offline.
+
+- Set a display name or enter an installed theme icon name such as `audio-headphones`. Clear either field to return to automatic detection.
+- Turn on **Remember volume** or **Remember mute** to restore that setting when a new stream appears. The app row updates the saved level. Individual stream controls only affect the current stream.
+- **Reset** followed by **Save** clears the app preferences. The routing bookmark stays independent.
+
+These preferences are off by default. They apply after Eightbus identifies each stream. For privacy, use the routing matrix to exclude private apps from recordings and broadcasts.
+
+### App peak meters
+
+Enable **Settings → Metering → App peak meters** to see playback peaks below app volume controls. The app row shows the highest peak across its streams. Expand an app to see individual streams. Eightbus monitors up to 32 playback streams and eight channels per stream. It removes the passive meter connections when you leave the Playing list, minimise the window or close it to the tray.
+
 ### Check a move
 
 Starting with 0.6.1, the Apps panel reports what PipeWire has linked. A destination in the picker can still be pending, especially when playback is paused.
@@ -81,6 +95,12 @@ Starting with 0.6.1, the Apps panel reports what PipeWire has linked. A destinat
 If a move loses all links, Eightbus tries to repair the connection directly to the selected virtual input. It never uses a different live strip for recovery. **Default** leaves routing to the desktop. Use `eightbusctl apps` to inspect individual streams from a terminal.
 
 ![Dragging an app onto a virtual strip: the strips it can go to light up](docs/images/apps.png)
+
+## Audio diagnostics
+
+Open **Settings → Diagnostics** to see the sample rate, buffer size and time represented by one buffer. The five input readings show extra delay from pitch processing and noise removal. Hardware and round-trip latency require a separate measurement.
+
+**Mixer CPU** is the daemon’s CPU time as a percentage of one core. **Mixer xruns** counts recovery flags reported to the mixer by PipeWire since the daemon started. A dash means the reading is unavailable.
 
 ## Shape the sound
 

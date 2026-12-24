@@ -2,6 +2,8 @@
 
 #include <sys/file.h>
 #include <QFile>
+#include <QIcon>
+#include <QRegularExpression>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
@@ -27,7 +29,7 @@ constexpr double kSilence = -100;
 struct Option { const char* key; int initial; std::initializer_list<int> choices; };
 const Option options[] = {
     {"tray", 1, {0,1}},
-    {"confirmStop", 1, {0,1}}, {"minimise", 0, {0,1}}, {"scale", 100, {80,90,100,110,125,150}},
+    {"appPeaks", 0, {0,1}}, {"confirmStop", 1, {0,1}}, {"minimise", 0, {0,1}}, {"scale", 100, {80,90,100,110,125,150}},
     {"hold", 1000, {0,500,1000,2000,5000}}, {"decay", 20, {10,20,30,40}},
     {"clip", 0, {0,2,5,10}}, {"wheel", 10, {1,5,10,20,30}}, {"fine", 1, {1,2,5}}
 };
@@ -55,7 +57,12 @@ QVariantList withIcons(const QJsonArray& apps) {
     QVariantList list;
     for (const auto& item : apps) {
         QVariantMap app = item.toObject().toVariantMap();
-        app["image"] = appIconSource(app["icon"].toString(), app["app"].toString(), app["name"].toString());
+        const auto profile = app["profile"].toMap();
+        app["originalName"] = app["name"];
+        app["originalImage"] = appIconSource(app["icon"].toString(), app["app"].toString(), app["name"].toString());
+        const auto icon = profile.value("icon", app["icon"]).toString();
+        app["image"] = profile.contains("icon") ? QVariant(appIconSource(icon, app["app"].toString(), app["name"].toString())) : app["originalImage"];
+        if (!profile.value("label").toString().isEmpty()) app["name"] = profile["label"];
         list.append(app);
     }
     return list;
@@ -138,7 +145,10 @@ void Desk::connectNow() {
 
 void Desk::lostConnection() {
     if (greeted_ && restarting()) waitForExit_.start(80);
-    greeted_ = audio_ = false;
+    greeted_ = audio_ = profilesAvailable_ = false;
+    appPeaks_.clear();
+    diagnostics_.clear();
+    emit diagnosticsChanged();
     sampleRate_ = quantum_ = 0;
     emit formatChanged();
     pending_ = {};
@@ -168,10 +178,25 @@ void Desk::send(QJsonObject message) {
     socket_.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
 }
 
+QString Desk::themeIcon(const QString& name) const {
+    static const QRegularExpression valid(QStringLiteral("\\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}\\z"));
+    if (!valid.match(name).hasMatch() || !QIcon::hasThemeIcon(name)) return {};
+    return "image://appicon/" + name;
+}
+
+void Desk::watchApps(bool enabled) {
+    if (watchApps_ == enabled) return;
+    watchApps_ = enabled;
+    if (!enabled) appPeaks_.clear();
+    if (greeted_ && metersActive_ && profilesAvailable_)
+        send({{"op","subscribe"}, {"topics",QJsonArray{"meters"}}, {"appPeaks",enabled}});
+}
+
 void Desk::setMetersActive(bool active) {
     if (metersActive_ == active) return;
     metersActive_ = active;
-    if (greeted_) send({{"op", "subscribe"}, {"topics", QJsonArray{"meters"}}, {"enabled", active}});
+    if (!active) appPeaks_.clear();
+    if (greeted_) send({{"op", "subscribe"}, {"topics", QJsonArray{"meters"}}, {"enabled", active}, {"appPeaks", watchApps_}});
 }
 
 void Desk::handle(const QJsonObject& m) {
@@ -184,6 +209,17 @@ void Desk::handle(const QJsonObject& m) {
     const QString event = m["event"].toString();
     if (event == "meters") {
         if (!metersActive_) return;  // In-flight frames and older mixers.
+        if (m.contains("diagnostics")) {
+            diagnostics_ = m["diagnostics"].toObject().toVariantMap();
+            emit diagnosticsChanged();
+        }
+        if (watchApps_) {
+            const auto peaks = m["peaks"].toObject();
+            QHash<QString, double> next;
+            for (auto i = peaks.begin(); i != peaks.end(); ++i)
+                next[i.key()] = std::max(i->toDouble(-100), appPeaks_.value(i.key(), -100) - decay_);
+            appPeaks_.swap(next);
+        }
         const int rate = m["rate"].toInt(), frames = m["frames"].toInt();
         if (sampleRate_ != rate || quantum_ != frames) {
             sampleRate_ = rate;
@@ -219,6 +255,7 @@ void Desk::handle(const QJsonObject& m) {
             return;
         }
         self_ = m["client"].toInt();
+        profilesAvailable_ = m["appProfiles"].toBool();
         greeted_ = true;
         if (restarting()) {
             waitForExit_.stop();
@@ -229,7 +266,7 @@ void Desk::handle(const QJsonObject& m) {
         // Subscribe first, so no change can slip between the full picture and the updates.
         QJsonArray topics{"changes", "devices", "apps", "extras"};
         if (metersActive_) topics.append("meters");
-        send({{"op", "subscribe"}, {"topics", topics}});
+        send({{"op", "subscribe"}, {"topics", topics}, {"appPeaks", watchApps_}});
         getId_ = nextId_;
         send({{"op", "get"}});
         emit runningChanged();

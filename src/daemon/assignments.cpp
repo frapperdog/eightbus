@@ -1,6 +1,7 @@
 #include "daemon/assignments.hpp"
 
 #include <QDebug>
+#include <QFileInfo>
 
 #include "daemon/state.hpp"
 
@@ -19,9 +20,34 @@ std::optional<int> Assignments::placeFromText(const QString& text) {
 
 QString Assignments::placeToText(int strip) { return strip < 0 ? QString("default") : QString::fromLatin1(kStripNames[strip].data()); }
 
-Assignments::Assignments(Graph& graph, QString path) : graph_(graph), path_(std::move(path)) {
+Assignments::Assignments(Graph& graph, QString path) : graph_(graph), path_(std::move(path)),
+    profiles_(QFileInfo(path_).absolutePath() + "/app-profiles.json") {
+    graph_.setProfileLookup([this](const QString& key) { return profiles_.get(key); });
+    saveLevels_.setSingleShot(true);
+    connect(&saveLevels_, &QTimer::timeout, this, [this] {
+        if (!profiles_.flush()) qWarning() << "Could not save app levels";
+        emit changed();
+    });
     load();
     graph_.setHome([this](const App& app) { return home(app); });
+}
+
+Assignments::~Assignments() {
+    graph_.setProfileLookup({});
+    graph_.setHome({});
+    if (saveLevels_.isActive() && !profiles_.flush()) qWarning() << "Could not save app levels";
+}
+
+bool Assignments::setProfile(const QString& key, const QJsonObject& p) {
+    if (!profiles_.replace(key, p)) return false;
+    emit changed();
+    return true;
+}
+
+bool Assignments::adjust(const QString& key, const QString& field, QJsonValue value) {
+    if (!profiles_.adjust(key, field, value)) return false;
+    saveLevels_.start(300);
+    return true;
 }
 
 void Assignments::load() {
@@ -151,7 +177,7 @@ QJsonArray Assignments::saved() const {
     for (const App& app : graph_.apps()) running.insert(app.key);
     QJsonArray list;
     for (const auto& [key, app] : saved_)
-        list.append(QJsonObject{{"app", key}, {"name", app.name}, {"icon", app.icon}, {"strip", placeToText(app.strip)}, {"running", running.contains(key)}});
+        list.append(QJsonObject{{"app", key}, {"profile", profile(key)}, {"name", app.name}, {"icon", app.icon}, {"strip", placeToText(app.strip)}, {"running", running.contains(key)}});
     return list;
 }
 

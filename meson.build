@@ -1,4 +1,4 @@
-project('eightbus', 'cpp', version: '0.6.1',
+project('eightbus', 'cpp', version: '0.6.2',
         meson_version: '>= 1.1',
         default_options: ['cpp_std=c++20', 'warning_level=3', 'buildtype=debugoptimized'])
 
@@ -75,7 +75,7 @@ endif
 if catch2.found()
   unit = executable('unit-tests', 'tests/test_params.cpp', 'tests/test_mixer.cpp', 'tests/test_processors.cpp', 'tests/test_effects.cpp', 'tests/test_engine.cpp',
     'tests/test_media.cpp',
-    'tests/test_state.cpp', 'src/daemon/state.cpp', 'tests/test_identity.cpp', 'tests/test_routing.cpp', 'src/daemon/identity.cpp',
+    'tests/test_state.cpp', 'src/daemon/state.cpp', 'tests/test_identity.cpp', 'tests/test_routing.cpp', 'tests/test_profiles.cpp', 'src/daemon/identity.cpp',
     include_directories: inc, dependencies: [core, qt_core, catch2, threads, guard_on])
   test('unit', unit, timeout: 180)
 endif

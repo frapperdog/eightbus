@@ -4,6 +4,7 @@
 #include <QJsonDocument>
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 
 namespace eightbus {
 namespace {
@@ -50,20 +51,55 @@ Server::~Server() {
 
 QJsonObject Server::appsEvent() const { return {{"event", "apps"}, {"apps", appList()}, {"saved", assignments_.saved()}}; }
 
+void Server::syncTaps() {
+    graph_.monitorApps(std::any_of(clients_.begin(), clients_.end(), [](const auto& pair) {
+        return pair.second.meters && pair.second.peaks;
+    }));
+}
+
 void Server::sendMeters() {
     bool wanted = false;
     for (const auto& [socket, client] : clients_) wanted |= client.meters;
-    if (!wanted) return meterTimer_.stop();
+    if (!wanted) {
+        cpuClock_.invalidate();
+        return meterTimer_.stop();
+    }
+    QJsonObject stats;
+    if (!cpuClock_.isValid() || cpuClock_.elapsed() >= 1000) {
+        timespec cpu{};
+        const bool ok = clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &cpu) == 0;
+        const qint64 current = ok ? qint64(cpu.tv_sec) * 1000000000 + cpu.tv_nsec : -1;
+        const double percent = cpuClock_.isValid() && lastCpu_ >= 0 && ok
+            ? 100.0 * (current - lastCpu_) / cpuClock_.nsecsElapsed() : -1;
+        lastCpu_ = current;
+        cpuClock_.start();
+        stats = QJsonObject{{"cpu", percent}, {"added", console_.status()["added_ms"]}};
+#ifdef SPA_IO_CLOCK_FLAG_XRUN_RECOVER
+        stats["xruns"] = graph_.xruns();
+#endif
+    }
     const auto decibels = [](auto& peaks) {
         QJsonArray list;
         for (auto& slot : peaks) list.append(std::round(200 * std::log10(std::max<double>(Meters::take(slot), 1e-5))) / 10);
         return list;
     };
-    const QByteArray line = QJsonDocument(QJsonObject{{"event", "meters"}, {"rate", graph_.sampleRate()}, {"frames", graph_.quantum()}, {"before", decibels(meters_.before)},
-        {"after", decibels(meters_.after)}, {"bus", decibels(meters_.bus)}}).toJson(QJsonDocument::Compact) + '\n';
-    // A client that has not read the last few updates skips this one.
-    for (const auto& [socket, client] : clients_)
-        if (client.meters && socket->bytesToWrite() < 16 * 1024) socket->write(line);
+    QJsonObject frame{{"event", "meters"}, {"rate", graph_.sampleRate()}, {"frames", graph_.quantum()},
+                      {"before", decibels(meters_.before)}, {"after", decibels(meters_.after)}, {"bus", decibels(meters_.bus)}};
+    if (!stats.isEmpty()) frame["diagnostics"] = stats;
+    const auto peaks = graph_.takeAppPeaks();
+    QByteArray plain, withPeaks;
+    // Encode only the frame variants in use, once each for all clients.
+    for (const auto& [socket, client] : clients_) {
+        if (!client.meters || socket->bytesToWrite() >= 16 * 1024) continue;
+        const bool include = client.peaks && !peaks.isEmpty();
+        auto& line = include ? withPeaks : plain;
+        if (line.isEmpty()) {
+            auto data = frame;
+            if (include) data["peaks"] = peaks;
+            line = QJsonDocument(data).toJson(QJsonDocument::Compact) + '\n';
+        }
+        socket->write(line);
+    }
 }
 
 bool Server::listen(const QString& path) {
@@ -78,6 +114,7 @@ void Server::accept() {
         connect(socket, &QLocalSocket::readyRead, this, [this, socket] { read(socket); });
         connect(socket, &QLocalSocket::disconnected, this, [this, socket] {
             clients_.erase(socket);
+            syncTaps();
             socket->deleteLater();
         });
         read(socket);
@@ -111,6 +148,7 @@ void Server::handle(QLocalSocket* socket, const QByteArray& line) {
             return fail({{"code", "unsupported_protocol"}, {"supported", QJsonArray{kProtocol}}});
         client.greeted = true;
         reply["protocol"] = kProtocol;
+        reply["appProfiles"] = true;
         reply["server"] = EIGHTBUS_VERSION;
         reply["client"] = client.id;
         return send(socket, reply);
@@ -134,6 +172,13 @@ void Server::handle(QLocalSocket* socket, const QByteArray& line) {
     } else if (op == "apps") {
         reply["apps"] = appList();
         reply["saved"] = assignments_.saved();
+    } else if (op == "app.profile") {
+        if (!request["profile"].isObject() ||
+            !assignments_.setProfile(request["app"].toString(), request["profile"].toObject()))
+            return fail({{"code", "cannot_save_profile"}});
+    } else if (op == "app.level") {
+        if (!assignments_.adjust(request["app"].toString(), request["field"].toString(), request["value"]))
+            return fail({{"code", "unknown_profile_level"}});
     } else if (op == "app.move" || op == "app.remember" || op == "app.forget") {
         const QString app = request["app"].toString(), strip = request["strip"].toString();
         if (op == "app.move" && request.contains("stream") && request.contains("serial")) {
@@ -196,6 +241,8 @@ void Server::handle(QLocalSocket* socket, const QByteArray& line) {
             else if (topic == "extras") client.extras = enabled;
             else return fail({{"code", "unknown_topic"}, {"topic", topic}});
         }
+        if (request["appPeaks"].isBool()) client.peaks = request["appPeaks"].toBool();
+        syncTaps();
         if (client.meters && !meterTimer_.isActive()) meterTimer_.start();
         if (request["topics"].toArray() == QJsonArray{"meters"}) return send(socket, reply);
         // The current picture follows the reply, so a client never has to ask twice.
@@ -229,7 +276,7 @@ QJsonArray Server::appList() const {
     for (const App& a : graph_.apps())
         list.append(QJsonObject{{"id", static_cast<int>(a.id)}, {"serial", QString::number(a.serial)},
                                 {"route", a.route}, {"target", a.target ? Assignments::placeToText(*a.target) : QString()},
-                                {"app", a.key}, {"name", a.name}, {"icon", a.icon}, {"movable", a.movable}, {"playing", a.playing}, {"media", a.media}, {"volume", std::round(a.volume * 1000) / 10},
+                                {"app", a.key}, {"profile", assignments_.profile(a.key)}, {"name", a.name}, {"icon", a.icon}, {"movable", a.movable}, {"playing", a.playing}, {"media", a.media}, {"volume", std::round(a.volume * 1000) / 10},
                                 {"mute", a.mute}, {"strip", a.strip < 0 ? QString() : QString::fromLatin1(kStripNames[a.strip].data())}});
     return list;
 }

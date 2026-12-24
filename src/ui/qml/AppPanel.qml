@@ -9,6 +9,8 @@ Rectangle {
     color: Theme.panel
     radius: 6
 
+    AppProfile { id: editor }
+    function editProfile(row) { editor.edit(row) }
     property bool showSaved: false
     property int filter: 0          // all apps, in the mixer, not in the mixer
     property bool grouped: false
@@ -131,7 +133,7 @@ Rectangle {
             if (!desk.running) { root.undo = null; root.notice = "" }
         }
         function onAppReply(id, error, skipped, total) {
-            if (root.undo && root.undo.id !== id) return
+            if (editor.request === id || (root.undo && root.undo.id !== id)) return
             if (error) {
                 root.undo = null
                 root.notice = qsTr("Could not apply change (%1).").arg(error)
@@ -185,11 +187,19 @@ Rectangle {
         const id = desk.run("app.remember", { app: row.app, strip: place })
         offerUndo(qsTr("%1 will always start in %2.").arg(row.name).arg(placeName(place)), () => desk.run("app.remember", { app: row.app, strip: row.place }), id)
     }
-    function mute(row, on) { for (const s of row.streams) desk.set("app." + s.id + ".mute", on) }
+    function rememberLevel(row, field, value) {
+        if (row && row.kind === "app" && row.streams[0]?.profile?.[field] !== undefined)
+            desk.run("app.level", { app: row.app, field, value })
+    }
+    function mute(row, on) {
+        for (const s of row.streams) desk.set("app." + s.id + ".mute", on)
+        rememberLevel(row, "mute", on)
+    }
     function volumesOf(row) { return row.streams.map(s => ({ id: s.id, volume: s.volume })) }
-    function setVolume(streams, volume) {
+    function setVolume(streams, volume, row) {
         const loudest = Math.max(...streams.map(s => s.volume))
         for (const s of streams) desk.set("app." + s.id + ".volume", loudest > 0 ? s.volume * volume / loudest : volume)
+        rememberLevel(row, "volume", volume)
     }
 
     // ---- Dragging an app onto a strip. The window shows where it can go and sets dropPlace.
@@ -211,9 +221,9 @@ Rectangle {
         id: menu
         objectName: "appMenu"
         property var row: ({ kind: "", name: "", place: "", saved: false, mute: false, movable: false, app: "", streams: [] })
-        width: 220; padding: 5
+        width: 234; padding: 6
         margins: 8
-        background: Rectangle { radius: 6; color: Theme.panel; border.color: Theme.line }
+        background: Rectangle { radius: 8; color: Theme.panel; border.color: Theme.line }
         component Send: ActionItem {
             required property int slot
             readonly property var target: root.places[slot]
@@ -236,7 +246,14 @@ Rectangle {
             onTriggered: root.remember(menu.row)
         }
         ActionItem { dotted: true; text: qsTr("Mute"); marked: menu.row.mute; onTriggered: root.mute(menu.row, !menu.row.mute) }
-        ActionItem { dotted: true; text: qsTr("Reset volume to 100%"); onTriggered: root.setVolume(menu.row.streams.map(s => ({ id: s.id, volume: 0 })), 100) }
+        ActionItem { dotted: true; text: qsTr("Reset volume to 100%"); onTriggered: root.setVolume(menu.row.streams.map(s => ({ id: s.id, volume: 0 })), 100, menu.row) }
+        ActionItem {
+            visible: menu.row.kind === "app"
+            enabled: !!desk.profilesAvailable && !!menu.row.app
+            objectName: "editProfile"
+            dotted: true; text: qsTr("App preferences…")
+            onTriggered: root.editProfile(menu.row)
+        }
     }
 
     // ---- What is on screen

@@ -31,6 +31,8 @@ class Desk : public QObject {
     Q_PROPERTY(int meterTick READ meterTick NOTIFY metersChanged)
     Q_PROPERTY(QVariantMap preferences READ preferences NOTIFY preferencesChanged)
     Q_PROPERTY(QString systemInfo READ systemInfo CONSTANT)
+    Q_PROPERTY(QVariantMap diagnostics READ diagnostics NOTIFY diagnosticsChanged)
+    Q_PROPERTY(bool profilesAvailable READ profilesAvailable NOTIFY runningChanged)
     Q_PROPERTY(int sampleRate READ sampleRate NOTIFY formatChanged)
     Q_PROPERTY(int quantum READ quantum NOTIFY formatChanged)
     Q_PROPERTY(int copiedStrip READ copiedStrip NOTIFY copiedChanged)
@@ -56,6 +58,11 @@ public:
 
     QVariantMap preferences() const { return preferences_; }
     QString systemInfo() const;
+    QVariantMap diagnostics() const { return diagnostics_; }
+    bool profilesAvailable() const { return profilesAvailable_; }
+    Q_INVOKABLE void watchApps(bool enabled);
+    Q_INVOKABLE double appPeak(const QString& serial, int) const { return appPeaks_.value(serial, -100.0); }
+    Q_INVOKABLE QString themeIcon(const QString& name) const;
     int sampleRate() const { return sampleRate_; }
     int quantum() const { return quantum_; }
     int copiedStrip() const { return copied_; }
@@ -90,6 +97,7 @@ public:
     bool restarting() const { return restartTimeout_.isActive(); }
 
 signals:
+    void diagnosticsChanged();
     void appReply(int id, const QString& error, int skipped, int total);
     void restartingChanged();
     void runningChanged();
@@ -128,7 +136,9 @@ private:
     int sampleRate_ = 0, quantum_ = 0, copied_ = -1;
     double decay_ = 20.0 / 30;
     QString problem_;
-    bool metersActive_ = true;
+    bool metersActive_ = true, watchApps_ = false, profilesAvailable_ = false;
+    QVariantMap diagnostics_;
+    QHash<QString, double> appPeaks_;
     bool greeted_ = false, audio_ = false, solo_ = false;
     int lastAppRequest_ = 0;
     int self_ = -1, tick_ = 0, nextId_ = 1, helloId_ = 0, getId_ = 0;
