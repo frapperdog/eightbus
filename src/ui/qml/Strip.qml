@@ -98,8 +98,8 @@ Rectangle {
     }
     Item {
         id: levels
-        x: 8; y: 116
-        width: parent.width - 16
+        x: (parent.width - width) / 2; y: 116
+        width: Math.min(104, parent.width - 16)
         height: parent.height - y - 62
         Rectangle {
             y: -18; width: 39; height: 14; radius: 3

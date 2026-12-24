@@ -293,3 +293,13 @@ QStringList eightbus::Desk::barColours(const QString& slotName) const {
 void eightbus::Desk::saveBarColours(const QString& slotName, const QStringList& colours) {
     QSettings("eightbus", "appearance").setValue(slotName, colours);
 }
+
+QVariantMap eightbus::Desk::loadLayout() const {
+    const auto bytes = QSettings("eightbus", "appearance").value("layout").toByteArray();
+    return QJsonDocument::fromJson(bytes).object().toVariantMap();
+}
+
+void eightbus::Desk::saveLayout(const QVariantMap& layout) {
+    QSettings("eightbus", "appearance").setValue("layout",
+        QJsonDocument(QJsonObject::fromVariantMap(layout)).toJson(QJsonDocument::Compact));
+}

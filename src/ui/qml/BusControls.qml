@@ -4,6 +4,8 @@ import "."
 Item {
     id: root
     required property int bus
+    property bool compact: false
+    property string nickname: ""
     readonly property string key: Theme.buses[bus]
     readonly property bool hardware: bus < 5
     property bool selected: false
@@ -18,10 +20,11 @@ Item {
 
     Key {
         id: soundKey
-        width: 28
+        width: !root.compact && root.nickname ? 104 : 28
         height: 26
         anchors.verticalCenter: parent.verticalCenter
-        text: root.key
+        text: root.compact || !root.nickname ? root.key : root.key + "  " + root.nickname
+
         textSize: Theme.body
         name: qsTr("Sound settings for bus %1").arg(root.key) + (root.processed ? qsTr(", in use") : "")
         accent: true
@@ -33,9 +36,9 @@ Item {
     }
     DevicePicker {
         id: picker
-        visible: root.hardware
-        x: 32
-        width: 142
+        visible: root.hardware && !root.compact
+        x: soundKey.width + 4
+        width: 174 - x
         anchors.verticalCenter: parent.verticalCenter
         name: qsTr("Device for bus %1").arg(root.key)
         choices: desk.outputs
@@ -43,17 +46,18 @@ Item {
         onChosen: (node) => desk.set("bus." + root.key + ".device", node)
     }
     Text {
-        visible: !root.hardware
-        x: 32
-        width: 142
+        visible: !root.hardware && !root.compact
+        x: soundKey.width + 4
+        width: 174 - x
         anchors.verticalCenter: parent.verticalCenter
         text: qsTr("Mic \u201cEightbus %1\u201d").arg(root.key)
+        elide: Text.ElideRight
         color: Theme.quiet
         font.pixelSize: Theme.small
     }
     Key {
         id: mute
-        x: 180
+        x: root.compact ? 34 : 180
         width: 44
         anchors.verticalCenter: parent.verticalCenter
         lightBar: true
@@ -62,7 +66,7 @@ Item {
         onToggled: desk.set("bus." + root.key + ".mute", !root.muted)
     }
     Item {
-        x: 232
+        x: root.compact ? 86 : 232
         width: parent.width - x - 50
         height: parent.height
         Meter {

@@ -62,6 +62,8 @@ public:
     Q_INVOKABLE void openRecordings();
     // This computer's own addresses on its networks.
     Q_INVOKABLE QStringList addresses() const;
+    Q_INVOKABLE QVariantMap loadLayout() const;
+    Q_INVOKABLE void saveLayout(const QVariantMap& layout);
     Q_INVOKABLE QStringList barColours(const QString& slotName) const;
     Q_INVOKABLE void saveBarColours(const QString& slotName, const QStringList& colours);
     Q_INVOKABLE void startMixer();

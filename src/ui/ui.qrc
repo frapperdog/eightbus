@@ -3,6 +3,7 @@
     <file alias="qmldir">qml/qmldir</file>
     <file alias="Theme.qml">qml/Theme.qml</file>
     <file alias="Main.qml">qml/Main.qml</file>
+    <file alias="LayoutPanel.qml">qml/LayoutPanel.qml</file>
     <file alias="Strip.qml">qml/Strip.qml</file>
     <file alias="Colours.qml">qml/Colours.qml</file>
     <file alias="RouteGrid.qml">qml/RouteGrid.qml</file>

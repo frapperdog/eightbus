@@ -12,9 +12,24 @@ FocusScope {
     property real rowHeight: 34
     property int column: 5
     property int row: 0
-    readonly property int stripCount: 8
+    // Store actual strip and bus IDs even while some rows or columns are hidden.
+    property var shownStrips: [0,1,2,3,4,5,6,7]
+    property var shownBuses: [0,1,2,3,4,5,6,7]
+    property var busNames: []
+    function move(list, current, by) {
+        return list[Math.max(0, Math.min(list.length - 1, list.indexOf(current) + by))]
+    }
+    function syncSelection() {
+        hovered = -1
+        if (editor && editor.visible) editor.close()
+        if (!shownStrips.includes(column)) column = shownStrips[0]
+        if (!shownBuses.includes(row)) row = shownBuses[0]
+    }
+    onShownStripsChanged: syncSelection()
+    onShownBusesChanged: syncSelection()
+    Component.onCompleted: syncSelection()
 
-    implicitHeight: rowHeight * 8
+    implicitHeight: rowHeight * shownBuses.length
     activeFocusOnTab: true
 
     function on(s, b) { return desk.values["strip_" + Theme.strips[s] + "_route_" + Theme.buses[b] + "_on"] === true }
@@ -34,6 +49,7 @@ FocusScope {
     }
     function destination(b) {
         const key = Theme.buses[b]
+        if (busNames[b]) return key + " · " + busNames[b]
         if (b >= 5) return key + " · Eightbus " + key
         const device = desk.values["bus_" + key + "_device"]
         const output = desk.outputs.find(d => d.name === device)
@@ -75,10 +91,10 @@ FocusScope {
         hovered = -1
         event.accepted = true
         if (event.key === Qt.Key_F2) editGain()
-        else if (event.key === Qt.Key_Left) column = Math.max(0, column - 1)
-        else if (event.key === Qt.Key_Right) column = Math.min(7, column + 1)
-        else if (event.key === Qt.Key_Up) row = Math.max(0, row - 1)
-        else if (event.key === Qt.Key_Down) row = Math.min(7, row + 1)
+        else if (event.key === Qt.Key_Left) column = move(shownStrips, column, -1)
+        else if (event.key === Qt.Key_Right) column = move(shownStrips, column, 1)
+        else if (event.key === Qt.Key_Up) row = move(shownBuses, row, -1)
+        else if (event.key === Qt.Key_Down) row = move(shownBuses, row, 1)
         else if (event.key === Qt.Key_Space || event.key === Qt.Key_Return) toggle(column, row)
         else if (event.key === Qt.Key_Plus || event.key === Qt.Key_Equal) setGain(column, row, gain(column, row) + 1)
         else if (event.key === Qt.Key_Minus) setGain(column, row, gain(column, row) - 1)
@@ -88,13 +104,13 @@ FocusScope {
 
     Rectangle {
         visible: root.selected >= 0
-        x: root.sourceIndex * root.columnStep
+        x: root.shownStrips.indexOf(root.sourceIndex) * root.columnStep
         width: root.columnWidth; height: parent.height
         radius: 5; color: root.accent; opacity: 0.09
     }
     Rectangle {
         visible: root.selected >= 0
-        y: root.busIndex * root.rowHeight
+        y: root.shownBuses.indexOf(root.busIndex) * root.rowHeight
         width: parent.width; height: root.rowHeight
         radius: 5; color: root.accent; opacity: 0.10
     }
@@ -104,10 +120,11 @@ FocusScope {
             id: line
             required property int index
             readonly property int first: {
-                for (let s = 0; s < 8; ++s) if (root.on(s, index)) return s
+                for (let s = 0; s < root.shownStrips.length; ++s) if (root.on(root.shownStrips[s], index)) return s
                 return -1
             }
-            y: index * root.rowHeight
+            visible: root.shownBuses.includes(index)
+            y: root.shownBuses.indexOf(index) * root.rowHeight
             width: root.width
             height: root.rowHeight
             Rectangle { // the bus, drawn from its first plug to its controls
@@ -119,7 +136,7 @@ FocusScope {
                 color: root.busIndex === line.index ? Theme.quiet : Theme.line
                 opacity: root.busReason(line.index) ? 0.46 : 1
             }
-            Rectangle { visible: line.index === 5; width: parent.width; height: 1; color: Theme.line }
+            Rectangle { visible: line.index === root.shownBuses.find(b => b >= 5); width: parent.width; height: 1; color: Theme.line }
         }
     }
     Repeater { // cables
@@ -127,11 +144,11 @@ FocusScope {
         Rectangle {
             required property int index
             readonly property int last: {
-                for (let b = 7; b >= 0; --b) if (root.on(index, b)) return b
+                for (let b = root.shownBuses.length - 1; b >= 0; --b) if (root.on(index, root.shownBuses[b])) return b
                 return -1
             }
-            visible: last >= 0
-            x: index * root.columnStep + root.columnWidth / 2 - 1.5
+            visible: last >= 0 && root.shownStrips.includes(index)
+            x: root.shownStrips.indexOf(index) * root.columnStep + root.columnWidth / 2 - 1.5
             width: 3
             height: (last + 0.5) * root.rowHeight
             color: root.stripColours[index]
@@ -156,8 +173,9 @@ FocusScope {
             readonly property bool current: root.selected === index
             readonly property bool silent: plugged && root.reason(s, b) !== ""
             readonly property color tint: root.stripColours[s]
-            x: s * root.columnStep
-            y: b * root.rowHeight
+            visible: root.shownStrips.includes(s) && root.shownBuses.includes(b)
+            x: root.shownStrips.indexOf(s) * root.columnStep
+            y: root.shownBuses.indexOf(b) * root.rowHeight
             width: root.columnWidth
             height: root.rowHeight
             Accessible.role: Accessible.CheckBox
@@ -223,8 +241,8 @@ FocusScope {
     Rectangle {
         id: tip
         visible: false
-        x: Math.max(0, Math.min(root.width - width, root.sourceIndex * root.columnStep + root.columnWidth / 2 - width / 2))
-        y: root.busIndex < 2 ? (root.busIndex + 1) * root.rowHeight + 2 : root.busIndex * root.rowHeight - height - 2
+        x: Math.max(0, Math.min(root.width - width, root.shownStrips.indexOf(root.sourceIndex) * root.columnStep + root.columnWidth / 2 - width / 2))
+        y: root.shownBuses.indexOf(root.busIndex) * root.rowHeight - height - 2
         width: 276; height: 52; radius: 6
         color: Theme.well; border.color: Theme.line
         Text {
@@ -243,8 +261,8 @@ FocusScope {
         id: editor
         objectName: "routeEditor"
         width: 278; height: 120; padding: 12
-        x: Math.max(0, Math.min(root.width - width, root.column * root.columnStep + root.columnWidth / 2 - width / 2))
-        y: root.row < 4 ? (root.row + 1) * root.rowHeight + 2 : root.row * root.rowHeight - height - 2
+        x: Math.max(0, Math.min(root.width - width, root.shownStrips.indexOf(root.column) * root.columnStep + root.columnWidth / 2 - width / 2))
+        y: root.shownBuses.indexOf(root.row) * root.rowHeight - height - 2
         modal: true; dim: false; focus: true
         closePolicy: Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside
         onOpened: { tip.visible = false; input.forceActiveFocus(); input.selectAll() }

@@ -51,6 +51,7 @@ Rectangle {
         width: Math.min(implicitWidth, root.width - 6)
         elide: Text.ElideRight
         text: root.text
+        textFormat: Text.PlainText
         color: root.lightBar ? (root.on ? Qt.lighter(root.tint, 1.2) : "#c1c9d3")
                              : root.on ? Theme.well : root.accent ? Theme.ink : Theme.quiet
         font.pixelSize: root.textSize

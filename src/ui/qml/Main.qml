@@ -1,13 +1,33 @@
 import QtQuick
 import QtQuick.Window
+import QtQuick.Controls.Basic as Controls
 import "."
 
 Window {
     id: window
     width: 1280
     height: 720
-    minimumWidth: 1280
-    minimumHeight: 720
+    minimumWidth: 800
+    minimumHeight: 500
+    Component.onCompleted: {
+        width = Math.max(minimumWidth, Math.min(layoutPanel.normalWidth, Screen.desktopAvailableWidth || 1280))
+        height = Math.max(minimumHeight, Math.min(layoutPanel.normalHeight, Screen.desktopAvailableHeight || 720))
+        ready = true
+    }
+    property bool ready: false
+    function rememberSize() {
+        if (!ready || visibility !== Window.Windowed) return
+        layoutPanel.normalWidth = width
+        layoutPanel.normalHeight = height
+        layoutPanel.save()
+    }
+    Timer { id: resized; interval: 400; onTriggered: window.rememberSize() }
+    onWidthChanged: if (ready) resized.restart()
+    onHeightChanged: if (ready) resized.restart()
+    onClosing: {
+        header.forceActiveFocus()
+        rememberSize()
+    }
     visible: true
     title: "Eightbus"
     color: Theme.ground
@@ -19,7 +39,8 @@ Window {
         if (selected === owner) return closeSound()
         cameFrom = key
         selected = owner
-        if (owner === "colours") colours.forceActiveFocus(Qt.TabFocusReason)
+        if (owner === "layout") layoutPanel.forceActiveFocus(Qt.TabFocusReason)
+        else if (owner === "colours") colours.forceActiveFocus(Qt.TabFocusReason)
         else sound.forceActiveFocus(Qt.TabFocusReason)
     }
     function closeSound() {
@@ -28,179 +49,269 @@ Window {
     }
 
     readonly property real edge: 12
-    readonly property real busWidth: 500
-    readonly property real gridWidth: width - busWidth - edge * 3
-    readonly property real step: (gridWidth + 6) / 8
-    readonly property real gridRow: Math.max(34, (height - 56 - 12 - 12) * 0.42 / 8)
+    readonly property bool compact: !layoutPanel.apps && selected === ""
+    readonly property real busWidth: compact ? 288 : 500
+    readonly property real gridWidth: surface.width - busWidth - edge * 3
+    readonly property real step: (gridWidth + 6) / layoutPanel.strips.length
+    readonly property real gridRow: Math.min(54, Math.max(34, (surface.height - 80) * 0.42 / 8))
+    function moveFader(index, by) {
+        const shown = layoutPanel.strips
+        const next = shown[(shown.indexOf(index) + by + shown.length) % shown.length]
+        stripRepeater.itemAt(next).fader.forceActiveFocus(Qt.TabFocusReason)
+    }
 
     Item {
-        id: strips
-        x: window.edge
-        y: header.height
-        width: window.gridWidth
-        height: grid.y - y - 4
-        opacity: desk.running ? 1 : 0.45
-        enabled: desk.running
-        Repeater {
-            id: stripRepeater
-            model: 8
-            Strip {
-                required property int index
-                strip: index
-                tint: colours.current[index]
-                objectName: "strip" + index
-                x: index * window.step
-                width: window.step - 6
-                height: strips.height
-                selected: window.selected === "strip." + key
-                onSoundRequested: window.openSound("strip." + key, soundKey)
-                onSideways: (by) => stripRepeater.itemAt((index + by + 8) % 8).fader.forceActiveFocus(Qt.TabFocusReason)
+        id: surface
+        transformOrigin: Item.TopLeft
+        readonly property real fitWidth: Math.max(900, window.busWidth + 30 + 93.75 * layoutPanel.strips.length)
+        readonly property real fitHeight: 444 + 34 * layoutPanel.buses.length
+        scale: Math.min(1, window.width / fitWidth, window.height / fitHeight)
+        width: window.width / scale
+        height: window.height / scale
+        Item {
+            id: strips
+            x: window.edge
+            y: header.height
+            width: window.gridWidth
+            height: grid.y - y - 4
+            opacity: desk.running ? 1 : 0.45
+            enabled: desk.running
+            Repeater {
+                id: stripRepeater
+                model: 8
+                Strip {
+                    required property int index
+                    strip: index
+                    tint: colours.current[index]
+                    objectName: "strip" + index
+                    readonly property int slotIndex: layoutPanel.strips.indexOf(index)
+                    visible: slotIndex >= 0
+                    x: slotIndex * window.step
+                    width: window.step - 6
+                    height: strips.height
+                    selected: window.selected === "strip." + key
+                    onSoundRequested: window.openSound("strip." + key, soundKey)
+                    onSideways: (by) => window.moveFader(index, by)
+                }
             }
         }
-    }
-    RouteGrid {
-        stripColours: colours.current
-        id: grid
-        objectName: "grid"
-        x: window.edge
-        y: window.height - height - 10
-        width: window.gridWidth + window.edge
-        height: rowHeight * 8
-        rowHeight: window.gridRow
-        columnStep: window.step
-        columnWidth: window.step - 6
-        opacity: strips.opacity
-        enabled: desk.running
-    }
-    AppPanel {
-        stripColours: colours.current
-        id: appPanel
-        visible: window.selected === ""
-        x: window.width - window.busWidth - window.edge
-        y: strips.y
-        width: window.busWidth
-        height: strips.height
-        opacity: strips.opacity
-        enabled: desk.running
-    }
-    Colours {
-        id: colours
-        objectName: "colours"
-        visible: window.selected === "colours"
-        x: appPanel.x; y: appPanel.y
-        width: appPanel.width; height: appPanel.height
-        onClosed: window.closeSound()
-    }
-    SoundPanel {
-        stripColours: colours.current
-        id: sound
-        objectName: "sound"
-        visible: window.selected !== "" && !colours.visible
-        owner: colours.visible ? "" : window.selected
-        x: appPanel.x
-        y: appPanel.y
-        width: appPanel.width
-        height: appPanel.height
-        opacity: strips.opacity
-        enabled: desk.running
-        onClosed: window.closeSound()
-    }
-    Column {
-        x: window.width - window.busWidth - window.edge
-        y: grid.y
-        opacity: strips.opacity
-        enabled: desk.running
-        Repeater {
-            model: 8
-            BusControls {
-                required property int index
-                bus: index
-                objectName: "bus" + index
-                width: window.busWidth
-                height: window.gridRow
-                selected: window.selected === "bus." + key
-                onSoundRequested: window.openSound("bus." + key, soundKey)
-            }
+        RouteGrid {
+            stripColours: colours.current
+            id: grid
+            shownStrips: layoutPanel.strips
+            shownBuses: layoutPanel.buses
+            busNames: layoutPanel.names
+            objectName: "grid"
+            x: window.edge
+            y: surface.height - height - 10
+            width: window.gridWidth + window.edge
+            height: rowHeight * layoutPanel.buses.length
+            rowHeight: window.gridRow
+            columnStep: window.step
+            columnWidth: window.step - 6
+            opacity: strips.opacity
+            enabled: desk.running
         }
-    }
-    // Last, so that Tab does not start on the button that stops all sound.
-    Item {
-        id: header
-        x: window.edge
-        width: parent.width - window.edge * 2
-        height: 48
-        Text { anchors.verticalCenter: parent.verticalCenter; text: "Eightbus"; color: Theme.ink; font.pixelSize: Theme.title; font.weight: Font.DemiBold }
+        AppPanel {
+            stripColours: colours.current
+            id: appPanel
+            visible: window.selected === "" && layoutPanel.apps
+            x: surface.width - window.busWidth - window.edge
+            y: strips.y
+            width: 500
+            height: strips.height
+            opacity: strips.opacity
+            enabled: desk.running
+        }
         Rectangle {
-            visible: desk.soloActive
-            x: 110
-            anchors.verticalCenter: parent.verticalCenter
-            width: soloText.implicitWidth + 20; height: 26; radius: 4
-            color: Theme.solo
-            Text { id: soloText; anchors.centerIn: parent; text: qsTr("Solo is on, so other strips are silent everywhere"); color: Theme.well; font.pixelSize: Theme.small; font.weight: Font.Bold }
+            visible: window.compact
+            x: appPanel.x; y: strips.y; height: strips.height; width: window.busWidth
+            radius: 6; color: Theme.panel
+            Text { x:12; y:13; text:qsTr("Outputs"); color:Theme.ink; font.bold:true; font.pixelSize:Theme.body }
+            Repeater {
+                model: 8
+                Item {
+                    id: target
+                    required property int index
+                    readonly property string key: Theme.buses[index]
+                    readonly property int place: layoutPanel.buses.indexOf(index)
+                    visible: place >= 0
+                    enabled: desk.running
+                    x:12; y:44 + 41 * place; width:parent.width - 24; height:32
+                    Text { width:102; anchors.verticalCenter:parent.verticalCenter; elide:Text.ElideRight
+                        textFormat:Text.PlainText; color:Theme.ink; font.pixelSize:Theme.small
+                        text:target.key + "  " + layoutPanel.names[target.index] }
+                    DevicePicker {
+                        x:106; width:parent.width - x; visible:target.index < 5
+                        name:qsTr("Device for bus %1").arg(target.key)
+                        choices:desk.outputs
+                        device:target.index < 5 ? desk.values["bus_" + target.key + "_device"] : ""
+                        onChosen:(node) => desk.set("bus." + target.key + ".device", node)
+                    }
+                    Text { x:112; visible:target.index >= 5; anchors.verticalCenter:parent.verticalCenter
+                        text:"Eightbus " + target.key; color:Theme.quiet; font.pixelSize:Theme.small }
+                }
+            }
         }
-        Row {
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 12
-            // Always in sight, so that nobody records by accident.
-            Key {
-                objectName: "recording"
-                visible: (desk.extras.recorder || {}).on === true
-                on: true
-                text: qsTr("Recording %1").arg(Theme.clock((desk.extras.recorder || {}).seconds))
-                name: qsTr("Recording. Show the recorder")
-                onToggled: { if (window.selected !== "extras") window.openSound("extras", extrasKey); sound.page = 1 }
+        LayoutPanel {
+            id: layoutPanel
+            objectName: "layoutPanel"
+            visible: window.selected === "layout"
+            x: appPanel.x; y: appPanel.y
+            width: appPanel.width; height: appPanel.height
+            onClosed: window.closeSound()
+        }
+        Colours {
+            id: colours
+            objectName: "colours"
+            visible: window.selected === "colours"
+            x: appPanel.x; y: appPanel.y
+            width: appPanel.width; height: appPanel.height
+            onClosed: window.closeSound()
+        }
+        SoundPanel {
+            stripColours: colours.current
+            id: sound
+            objectName: "sound"
+            visible: window.selected !== "" && !colours.visible && !layoutPanel.visible
+            owner: visible ? window.selected : ""
+            x: appPanel.x
+            y: appPanel.y
+            width: appPanel.width
+            height: appPanel.height
+            opacity: strips.opacity
+            enabled: desk.running
+            onClosed: window.closeSound()
+        }
+        Column {
+            x: surface.width - window.busWidth - window.edge
+            y: grid.y
+            opacity: strips.opacity
+            enabled: desk.running
+            Repeater {
+                model: 8
+                BusControls {
+                    required property int index
+                    bus: index
+                    visible: layoutPanel.buses.includes(index)
+                    nickname: layoutPanel.names[index]
+                    compact: window.compact
+                    objectName: "bus" + index
+                    width: window.busWidth
+                    height: window.gridRow
+                    selected: window.selected === "bus." + key
+                    onSoundRequested: window.openSound("bus." + key, soundKey)
+                }
             }
-            Text {
-                objectName: "status"
+        }
+        // Last, so that Tab does not start on the button that stops all sound.
+        Item {
+            id: header
+            x: window.edge
+            width: parent.width - window.edge * 2
+            height: 48
+            Text { anchors.verticalCenter: parent.verticalCenter; text: "Eightbus"; color: Theme.ink; font.pixelSize: Theme.title; font.weight: Font.DemiBold }
+            Rectangle {
+                visible: desk.soloActive
+                x: 100
                 anchors.verticalCenter: parent.verticalCenter
-                text: desk.problem !== "" ? desk.problem
-                    : !desk.running ? qsTr("The mixer is stopped.")
-                    : !desk.audio ? qsTr("Waiting for PipeWire.")
-                    : qsTr("Running. Sound continues when you close this window.")
-                color: desk.problem !== "" || !desk.running || !desk.audio ? Theme.alarm : Theme.quiet
-                font.pixelSize: Theme.small
+                width: soloText.implicitWidth + 20; height: 26; radius: 4
+                color: Theme.solo
+                Text { id: soloText; anchors.centerIn: parent; text: qsTr("Solo active"); color: Theme.well; font.pixelSize: Theme.small; font.weight: Font.Bold }
             }
-            Key {
-                id: coloursKey
-                objectName: "coloursKey"
-                text: qsTr("Colours")
-                tint: Theme.busInk
-                accent: true
-                on: colours.visible
-                onToggled: window.openSound("colours", coloursKey)
-            }
-            Key {
-                id: effectsKey
-                objectName: "effects"
-                text: qsTr("Effects")
-                name: qsTr("Reverb and echo settings")
-                accent: true
-                tint: Theme.busInk
-                enabled: desk.running
-                opacity: strips.opacity
-                on: window.selected === "effects"
-                onToggled: window.openSound("effects", effectsKey)
-            }
-            Key {
-                id: extrasKey
-                objectName: "extras"
-                text: qsTr("Extras")
-                name: qsTr("Scenes, recorder, network, MIDI and hotkeys")
-                accent: true
-                tint: Theme.busInk
-                enabled: desk.running
-                opacity: strips.opacity
-                on: window.selected === "extras"
-                onToggled: window.openSound("extras", extrasKey)
-            }
-            Key {
-                objectName: "power"
-                text: desk.running ? qsTr("Stop mixer") : qsTr("Start mixer")
-                tint: Theme.solo
-                on: !desk.running
-                Accessible.role: Accessible.Button
-                onToggled: desk.running ? desk.stopMixer() : desk.startMixer()
+            Row {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 7
+                // Always in sight, so that nobody records by accident.
+                Key {
+                    objectName: "recording"
+                    visible: (desk.extras.recorder || {}).on === true
+                    on: true
+                    text: qsTr("Recording %1").arg(Theme.clock((desk.extras.recorder || {}).seconds))
+                    name: qsTr("Recording. Show the recorder")
+                    onToggled: { if (window.selected !== "extras") window.openSound("extras", extrasKey); sound.page = 1 }
+                }
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 5
+                    Rectangle {
+                        width: 7; height: 7; radius: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: desk.problem || !desk.running ? Theme.alarm : !desk.audio ? Theme.solo : "#56d58a"
+                    }
+                    Text {
+                        objectName: "status"
+                        text: desk.problem ? qsTr("Error") : !desk.running ? qsTr("Mixer stopped")
+                            : !desk.audio ? qsTr("Waiting") : qsTr("Running")
+                        color: Theme.quiet; font.pixelSize: Theme.small
+                    }
+                    HoverHandler { id: statusHover }
+                    Controls.ToolTip.visible: statusHover.hovered
+                    Controls.ToolTip.text: desk.problem || (!desk.running ? qsTr("The mixer is stopped.")
+                        : !desk.audio ? qsTr("Waiting for PipeWire.") : qsTr("Sound continues when you close this window."))
+                }
+                Key {
+                    objectName: "appsKey"
+                    text: qsTr("Apps")
+                    name: qsTr("Show application volumes")
+                    on: layoutPanel.apps
+                    tint: Theme.busInk
+                    onToggled: {
+                        if (window.selected !== "") { window.selected = ""; if (!layoutPanel.apps) layoutPanel.toggleApps() }
+                        else layoutPanel.toggleApps()
+                    }
+                }
+                Key {
+                    id: layoutKey
+                    objectName: "layoutKey"
+                    text: layoutPanel.hidden ? qsTr("Layout · %1 hidden").arg(layoutPanel.hidden) : qsTr("Layout")
+                    tint: Theme.busInk
+                    accent: true
+                    on: layoutPanel.visible
+                    onToggled: window.openSound("layout", layoutKey)
+                }
+                Key {
+                    id: coloursKey
+                    objectName: "coloursKey"
+                    text: qsTr("Colours")
+                    tint: Theme.busInk
+                    accent: true
+                    on: colours.visible
+                    onToggled: window.openSound("colours", coloursKey)
+                }
+                Key {
+                    id: effectsKey
+                    objectName: "effects"
+                    text: qsTr("Effects")
+                    name: qsTr("Reverb and echo settings")
+                    accent: true
+                    tint: Theme.busInk
+                    enabled: desk.running
+                    opacity: strips.opacity
+                    on: window.selected === "effects"
+                    onToggled: window.openSound("effects", effectsKey)
+                }
+                Key {
+                    id: extrasKey
+                    objectName: "extras"
+                    text: qsTr("Extras")
+                    name: qsTr("Scenes, recorder, network, MIDI and hotkeys")
+                    accent: true
+                    tint: Theme.busInk
+                    enabled: desk.running
+                    opacity: strips.opacity
+                    on: window.selected === "extras"
+                    onToggled: window.openSound("extras", extrasKey)
+                }
+                Key {
+                    objectName: "power"
+                    text: desk.running ? qsTr("Stop mixer") : qsTr("Start mixer")
+                    tint: Theme.solo
+                    on: !desk.running
+                    Accessible.role: Accessible.Button
+                    onToggled: desk.running ? desk.stopMixer() : desk.startMixer()
+                }
             }
         }
     }

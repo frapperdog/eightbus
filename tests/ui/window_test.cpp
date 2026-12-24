@@ -94,8 +94,8 @@ private slots:
             QVERIFY2(QRectF(0, 0, 1280, 720).contains(box), qPrintable(QDebug::toString(now) + QDebug::toString(box)));
             QTest::keyClick(window_, Qt::Key_Tab);
         } while (window_->activeFocusItem() != first && seen.size() < 200);
-        // Strips: name, sound, fader, mute, solo, and 5 device menus. Buses: sound, mute, fader, and 5 device menus. Grid. Effects. Extras. Start/stop.
-        QCOMPARE(seen.size(), 8 * 5 + 5 + 8 * 3 + 5 + 1 + 1 + 1 + 1);
+        // Strips: name, sound, fader, mute, solo, and 5 device menus. Buses: sound, mute, fader, and 5 device menus. Grid and six header controls.
+        QCOMPARE(seen.size(), 8 * 5 + 5 + 8 * 3 + 5 + 1 + 6);
         QVERIFY(seen.contains(item("grid")) && seen.contains(item("power")));
     }
 
