@@ -36,10 +36,12 @@ Pushing a tag such as `v0.5.0` makes GitHub build the same package on a clean Ar
 `tests/integration/` starts its own private PipeWire session and makes no sound. Network tests stay on this computer, and the MIDI controller and the desktop's shortcut service are stand-ins.
 
 ```
-ninja -C build tap tonegen latency-probe window-test midi-source fake-portal
+ninja -C build tap tonegen latency-probe window-test apps-window-test midi-source fake-portal
 python3 tests/integration/routing.py       # about 30 seconds
 python3 tests/integration/protocol.py
 python3 tests/integration/window.py        # the window, without showing it
+python3 tests/integration/apps.py          # moving and remembering apps, about 90 seconds
+python3 tests/integration/apps_window.py   # the Apps panel, without showing it
 python3 tests/integration/latency.py
 python3 tests/integration/extras.py        # scenes, recorder, network, MIDI and hotkeys
 python3 tests/integration/soak.py 600 256  # 10 minutes: dropouts at a 256-frame buffer

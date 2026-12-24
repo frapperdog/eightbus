@@ -44,6 +44,14 @@ Sections 9 to 13 list what has been checked by running it, with PipeWire 1.6.12 
 - The daemon watches the registry. When the named node disappears, the strip or bus shows "disconnected" and keeps its settings. When it returns, links are rebuilt.
 - Two identical USB devices can swap names if they move ports. The UI will show the full name so this is visible.
 
+### Moving apps
+- The daemon moves a stream by writing its target to the session manager's `default` metadata, as desktop sound settings do. It works for native and PulseAudio programs. Streams marked `node.dont-move` or `node.dont-reconnect` stay.
+- The target is the name of the virtual device, not its number. The app then finds its way back after the mixer was restarted, and WirePlumber does not store the move as its own.
+- A stream is sent to its strip as soon as it appears, within some 20 ms in tests. WirePlumber may restore an older choice of its own just after that, so for 2 seconds the daemon repeats its own. A later move in the desktop's sound settings is respected until the app starts again.
+- WirePlumber sometimes loses the link of a stream that is moved just as it starts, and the app would stay silent. The daemon checks 300 ms after a move and sends such a stream through another strip and back.
+- **Which app is it?** In this order: the sandbox's app id (Flatpak), the program's file name, for Electron apps the app's or settings' folder or the desktop's launcher unit, and the name that the app gives itself. See `daemon/identity.cpp`.
+- Remembered apps are in `$XDG_STATE_HOME/eightbus/apps.json`, written like the main state.
+
 ### Stereo apps on 8-channel devices
 A stereo app playing into an 8-channel sink stays on front left and right. PipeWire spreads it to the other channels only if you have turned up-mixing on in your own config. We leave that choice alone.
 
@@ -127,6 +135,8 @@ RNNoise handles 480-sample frames at 48 kHz. At other graph rates the strip is r
 - Device bindings are ordinary values: `strip.in1.device` and `bus.A1.device` hold a `node.name`, or an empty string.
 - Topics: `changes`, `devices`, `apps`, `meters` and `extras`. Subscribing to `devices` or `apps` sends the current list at once.
 - Playing apps are the values `app.<id>.volume` (0 to 100) and `app.<id>.mute`. They live in PipeWire, so they are not saved by the mixer.
+- The `apps` event and operation hold two lists. `apps` has one entry per playing stream: its `id`, the `app` it belongs to, `name`, `icon`, `media`, `strip` (empty outside the mixer), `playing`, `movable`, `volume` and `mute`. `saved` has the remembered apps: `app`, `name`, `icon`, `strip` and `running`.
+- `app.move` takes a `strip` (`v1` to `v3`, or `default`) and either a `stream`, which is an id, or an `app`, which moves all its streams. `app.remember` takes an `app` and optionally a `strip`, by default where it plays now. The app need not run. `app.forget` takes an `app`.
 - `meters` arrives 30 times a second: peak dB per channel `before` and `after` the strip faders and per `bus` channel, -100 for silence. A client that reads too slowly misses updates instead of queueing them.
 - `status` includes `added_ms`: how much later each strip is heard because of noise removal or pitch. Strips without a delay are left out.
 - `extras` reports the recorder, player, network streams, MIDI, hotkeys and scenes. It is an operation, and as a topic it is sent whenever something in it changes, at most five times a second while time is counting.

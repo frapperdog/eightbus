@@ -121,7 +121,8 @@ Rectangle {
         const whole = row.stream < 0 && row.app !== ""
         if (whole) desk.run("app.move", { app: row.app, strip: place })
         else for (const s of before) desk.run("app.move", { stream: s.id, strip: place })
-        offerUndo(qsTr("%1 now plays in %2.").arg(row.name).arg(placeName(place)), () => {
+        offerUndo(place === "default" ? qsTr("%1 now plays on the desktop\u2019s default output.").arg(row.name)
+                                      : qsTr("%1 now plays in %2.").arg(row.name).arg(placeName(place)), () => {
             if (savedPlace) desk.run("app.remember", { app: row.app, strip: savedPlace })
             else if (whole && row.place !== "mixed") return desk.run("app.move", { app: row.app, strip: row.place })
             for (const s of before) if (s.place !== savedPlace) desk.run("app.move", { stream: s.id, strip: s.place })

@@ -34,7 +34,7 @@ Why the mixer behaves the way it does.
 | D29 | Meters show the peak per channel, 30 times a second, falling 20 dB per second. | See D18. |
 | D30 | The window has a start and stop button for the mixer. Closing the window never stops it. | Without it, starting the mixer by hand would need a terminal. Starting at login is D41. |
 | D31 | App volume uses the same scale as desktop sliders (cube root), 0 to 100 %. | 50 % then means the same here and in the desktop's own mixer. |
-| D32 | The window shows which strip an app plays into but does not move apps. | The desktop's sound settings already do it. |
+| D32 | Apps are moved from the window, by the daemon. This replaces an earlier decision to leave it to the desktop's sound settings. | It takes fewer steps, and only the daemon can put apps back while no window is open. |
 | D33 | Limiters have no look-ahead. They act within the same sample. | The A buses have a limiter by default, so look-ahead would delay everything. The cost is a little more distortion when a limiter works hard. It releases over 100 ms. |
 | D34 | The gate closes 3 dB below the level at which it opens. Attack and release are the full travel time between open and closed, in even dB steps. | Stops it from chattering around the threshold. |
 | D35 | Compressor softness of 100 % is a 20 dB wide knee. Automatic make-up returns half of what a full-scale signal loses. | A wide knee sounds gentle, and full make-up would make most signals too loud. |
@@ -63,3 +63,7 @@ Why the mixer behaves the way it does.
 | D58 | You pick which actions get a global hotkey, and the desktop asks for the keys. | Offering all 88 switches would fill the desktop's settings. The portal does not let programs choose keys by themselves. |
 | D59 | At login the mixer waits for the desktop's shortcut service and never starts it. | Started too early, that service can come up without knowing the desktop, which affects other programs too. |
 | D60 | A scene leaves out devices, strip names and everything in section 3.6 of the spec. Whatever it does not mention returns to its default. | Loading a scene should give the same mix every time, on whatever is plugged in. |
+| D61 | An app is remembered as a whole, not each of its streams. A single stream can be moved, but only for as long as it plays. | Streams have no lasting identity: a browser tab has a new title with every page. |
+| D62 | A move that is not remembered lasts until the app is closed, also when it pauses or starts another song. | Many players open a new stream for every song. Falling back to the default output each time would look broken. |
+| D63 | An app shows the icon of its menu entry. When the computer has none for it, a plain outline is shown. | A made-up icon could be taken for another app. |
+| D64 | The virtual strips have three different default colours. | An app's colour then tells where it plays. Colours chosen by the user stay. |

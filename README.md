@@ -11,7 +11,7 @@ A virtual mixing console for Linux, built on PipeWire. Send any microphone or ap
 - **Sound shaping.** Input strips have noise removal, a gate, pitch and formant shift, a compressor and a 6-band EQ. Virtual strips have bass, middle and treble. Every strip has balance, mono and a limiter.
 - **Reverb and echo.** Every strip can send to them, and every bus chooses how much of them it hears.
 - **Per-output control.** Each bus has its own EQ, limiter, surround fold-down, and a level and delay for every channel.
-- **Volume and mute for each app** that is playing.
+- **Every app where you want it.** Send a playing app to a virtual strip from the Apps panel, or drag it there. The mixer can remember that for each app, and sets its volume and mute too.
 - **Scenes.** Save the whole mix under a name and bring it back with one click.
 - **Record and play.** Record any bus to a WAV file, and play WAV files into a virtual strip.
 - **Network audio.** Send and receive up to eight VBAN streams each way, for example to a second computer.
@@ -38,9 +38,23 @@ To build the package yourself, or to use another distribution, see [building and
 1. Open **Eightbus** from your app menu.
 2. Next to **A1**, choose your headphones.
 3. Click the socket where the **Virtual 1** column meets the **A1** row.
-4. In your desktop's sound settings, set an app's output to **Eightbus V1**.
+4. Play something. In the **Apps** panel, set that app to **V1**.
 
 To use your microphone in a call, choose it at the top of **Input 1**, connect that strip to **B1**, and pick **Eightbus B1** as the microphone in the call app.
+
+## Route your apps
+
+The **Apps** panel lists every app that plays sound, with its own icon and the colour of its strip. Choose **V1**, **V2** or **V3** from an app's list, or drag the app onto the strip. **Default** gives it back to your desktop's default output. From there the routing grid decides which buses hear it.
+
+- **Remember it.** Press the bookmark next to an app, and it goes to that strip whenever it starts, also after a restart and with the window closed. Without the bookmark, a move lasts until the app is closed.
+- **Apps with several streams**, such as a browser with more than one tab playing, open with the arrow on the left. Move, mute or change each stream alone, or use the app's own row for all of them.
+- **Find things** with the search field, show only the apps that are or are not in the mixer, or group them by strip.
+- **Right-click** an app for all of its actions in one menu. **Undo** at the bottom takes back the last change.
+- **Saved** lists the remembered apps, running or not. Change where they go or forget them there.
+
+A few programs do not let their sound be moved. Their list is greyed out.
+
+![Dragging an app onto a virtual strip: the strips it can go to light up](docs/images/apps.png)
 
 ## Shape the sound
 
@@ -64,13 +78,14 @@ For reverb or echo, set how much a strip sends on its **Output** page. Then open
 
 ## Mouse and keyboard
 
-Everything can be reached with Tab.
+Everything can be reached with Tab. Dragging an app does the same as choosing from its list.
 
 | Where | Mouse | Keyboard |
 |---|---|---|
 | Fader | drag, wheel, double-click for 0 dB | Up/Down 1 dB, Shift for 0.1 dB, Page Up/Down 6 dB, 0 for 0 dB, End for off, Left/Right to the next strip |
 | Routing grid | click to connect, wheel to set that route's level | arrows to move, Space to connect, + and - for its level, 0 to reset it |
 | Strip name | click and type | Tab to it, type, Enter |
+| App | drag it onto a strip, right-click for its menu | choose from its list, Menu key for its menu, Escape cancels a drag |
 
 On bus faders, Left/Right also change the level.
 
@@ -82,6 +97,9 @@ In the sound settings, arrows step a slider, Shift steps finely, and 0 or a doub
 eightbusctl devices                     # list what can be bound
 eightbusctl bind A1 <output node.name>
 eightbusctl route v1 A1 on              # apps playing to "Eightbus V1" now reach that output
+eightbusctl apps                        # what plays, and where
+eightbusctl move spotify v2             # and: move spotify default
+eightbusctl remember spotify v2         # whenever it starts. And: forget spotify, remembered
 eightbusctl set strip.v1.gain -6
 eightbusctl set strip.in1.gate.on on strip.in1.gate.threshold -45
 eightbusctl set strip.in1.denoise.on on

@@ -91,6 +91,8 @@ Gate, compressor, denoiser, pitch and EQ each have their own `on` switch. When a
 | `app.<id>.volume` | 0 to 100 % |
 | `app.<id>.mute` | on/off |
 
+Every app can be sent to a virtual strip or back to the default output, for as long as it runs or whenever it starts (D32).
+
 ### 3.4 Buses
 
 | Parameter | Range |
