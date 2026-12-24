@@ -65,6 +65,9 @@ Item {
         width: parent.width - x - 50
         height: parent.height
         Meter {
+            id: meter
+            frame: desk.meterTick
+            online: desk.running && desk.audio
             x: 7; y: 3
             width: parent.width - 14
             height: 9
@@ -87,9 +90,24 @@ Item {
             onMoved: (db) => desk.set("bus." + root.key + ".gain", db)
         }
     }
+    Rectangle {
+        anchors.right: parent.right
+        width: 42; height: 14; radius: 3
+        color: meter.clipped ? meter.red : Theme.well
+        Text {
+            anchors.centerIn: parent
+            text: meter.clipped ? qsTr("CLIP") : meter.peak <= -100 ? "—" : meter.peak.toFixed(1)
+            color: meter.clipped ? Theme.well : meter.peak >= -6 ? meter.amber : Theme.quiet
+            font.pixelSize: 10; font.bold: true
+        }
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Reset %1 peak").arg(root.key)
+        Accessible.onPressAction: meter.reset()
+        MouseArea { anchors.fill: parent; onClicked: meter.reset() }
+    }
     Text {
         anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
+        y: 13 + (parent.height - 14 - height) / 2
         text: Theme.dbText(desk.values["bus_" + root.key + "_gain"])
         color: Theme.ink
         font.pixelSize: Theme.body

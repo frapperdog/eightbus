@@ -98,15 +98,43 @@ Rectangle {
     }
     Item {
         id: levels
-        x: 8; y: 98
+        x: 8; y: 116
         width: parent.width - 16
         height: parent.height - y - 62
+        Rectangle {
+            y: -18; width: 39; height: 14; radius: 3
+            color: meter.clipped ? meter.red : Theme.well
+            Text {
+                anchors.centerIn: parent
+                text: meter.clipped ? qsTr("CLIP") : meter.peak <= -100 ? "—" : meter.peak.toFixed(1)
+                color: meter.clipped ? Theme.well : meter.peak >= -6 ? meter.amber : Theme.quiet
+                font.pixelSize: 10; font.bold: true
+            }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Reset %1 peak").arg(root.label)
+            Accessible.onPressAction: meter.reset()
+            MouseArea { anchors.fill: parent; onClicked: meter.reset() }
+        }
+        Repeater {
+            model: root.physical ? [12, 6, 0, -6, -12, -18, -24, -36, -48] : []
+            Text {
+                required property int modelData
+                x: 13; width: 23
+                y: meter.y + (1 - Theme.toPosition(modelData)) * meter.height - height / 2
+                horizontalAlignment: Text.AlignRight
+                text: (modelData > 0 ? "+" : "") + modelData
+                color: modelData === 0 ? Theme.ink : Theme.quiet
+                font.pixelSize: 9
+            }
+        }
         Meter {
+            id: meter
+            frame: desk.meterTick
+            online: desk.running && desk.audio
             width: root.physical ? 13 : 39
             height: parent.height - 14
             y: 7
             channels: root.physical ? 2 : 8
-            tint: root.tint
             level: (c) => desk.strip(root.strip, c, true, desk.meterTick)
             ghost: (c) => desk.strip(root.strip, c, false, desk.meterTick)
         }

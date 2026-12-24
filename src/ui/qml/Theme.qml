@@ -1,7 +1,7 @@
 pragma Singleton
 import QtQuick
 
-// Each strip owns one patch-cable colour. It marks the strip's meter and every bus it feeds.
+// Each strip owns one patch-cable colour. It marks the fader and every bus the strip feeds.
 QtObject {
     readonly property color ground: "#101114"
     readonly property color panel: "#1a1c21"
