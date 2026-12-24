@@ -12,6 +12,7 @@
     <file alias="EqEditor.qml">qml/EqEditor.qml</file>
     <file alias="SettingRow.qml">qml/SettingRow.qml</file>
     <file alias="Fader.qml">qml/Fader.qml</file>
+    <file alias="GainReadout.qml">qml/GainReadout.qml</file>
     <file alias="Meter.qml">qml/Meter.qml</file>
     <file alias="Key.qml">qml/Key.qml</file>
     <file alias="DevicePicker.qml">qml/DevicePicker.qml</file>

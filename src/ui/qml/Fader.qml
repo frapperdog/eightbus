@@ -9,6 +9,7 @@ FocusScope {
     property color tint: Theme.busInk
     property string name: ""
     signal moved(real db)
+    signal editRequested()
     signal sideways(int step)
 
     readonly property real handle: 14
@@ -30,6 +31,7 @@ FocusScope {
         else if (event.key === Qt.Key_PageUp) change(value + 6)
         else if (event.key === Qt.Key_PageDown) change(value - 6)
         else if (event.key === Qt.Key_0 || event.key === Qt.Key_Home) change(0)
+        else if (event.key === Qt.Key_F2) editRequested()
         else if (event.key === Qt.Key_End) change(-60)
         else event.accepted = false
     }

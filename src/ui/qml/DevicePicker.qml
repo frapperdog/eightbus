@@ -30,7 +30,33 @@ ComboBox {
     font.pixelSize: Theme.small
     implicitHeight: 26
 
+    hoverEnabled: !plain
+    // Always show device names as plain text, including long PipeWire node IDs.
+    component DeviceTip: ToolTip {
+        objectName: "deviceTip"
+        required property var deviceInfo
+        delay: 450
+        margins: 8
+        padding: 9
+        width: Math.min(420, details.implicitWidth + 18)
+        contentItem: Text {
+            id: details
+            textFormat: Text.PlainText
+            text: parentTip.deviceInfo.description + "\n" + parentTip.deviceInfo.name
+            wrapMode: Text.WrapAnywhere
+            color: Theme.ink
+            font.pixelSize: Theme.small
+        }
+        background: Rectangle { color: Theme.well; border.color: Theme.line; radius: 5 }
+        id: parentTip
+    }
+    DeviceTip {
+        deviceInfo: root.current
+        visible: root.hovered && !root.plain && root.device !== "" && !root.popup.visible
+    }
+
     contentItem: Text {
+        textFormat: Text.PlainText
         leftPadding: 7
         rightPadding: 16
         text: root.current.description
@@ -59,11 +85,16 @@ ComboBox {
         width: ListView.view ? ListView.view.width : 0
         height: modelData.name === "" || root.plain ? 28 : 42
         highlighted: root.highlightedIndex === index
+        hoverEnabled: !root.plain
+        DeviceTip {
+            deviceInfo: item.modelData
+            visible: root.popup.visible && item.hovered && !root.plain && item.modelData.name !== ""
+        }
         contentItem: Column {
             spacing: 1
-            Text { width: parent.width; text: item.modelData.description; color: Theme.ink; font.pixelSize: Theme.body; elide: Text.ElideRight }
+            Text { textFormat: Text.PlainText; width: parent.width; text: item.modelData.description; color: Theme.ink; font.pixelSize: Theme.body; elide: Text.ElideRight }
             // Several devices can share a description. The node name tells them apart.
-            Text { visible: item.modelData.name !== "" && !root.plain; width: parent.width; text: item.modelData.name; color: Theme.quiet; font.pixelSize: Theme.small; elide: Text.ElideMiddle }
+            Text { textFormat: Text.PlainText; visible: item.modelData.name !== "" && !root.plain; width: parent.width; text: item.modelData.name; color: Theme.quiet; font.pixelSize: Theme.small; elide: Text.ElideMiddle }
         }
         background: Rectangle { color: item.highlighted ? Theme.line : "transparent" }
     }

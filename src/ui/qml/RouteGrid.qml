@@ -196,7 +196,7 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(36, parent.width / 2 - 10); height: 15
                 color: Theme.ground
-                Text { id: amount; anchors.centerIn: parent; width: parent.width; horizontalAlignment: Text.AlignHCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9; text: Theme.dbText(cell.db); color: Theme.ink; font.pixelSize: Theme.small }
+                Text { id: amount; font.family: Theme.mono; anchors.centerIn: parent; width: parent.width; horizontalAlignment: Text.AlignHCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9; text: Theme.dbText(cell.db); color: Theme.ink; font.pixelSize: Theme.small }
             }
             MouseArea {
                 id: hover
@@ -267,6 +267,7 @@ FocusScope {
                 TextInput {
                     id: input
                     objectName: "routeGain"
+                    font.family: Theme.mono
                     readonly property real db: Number(text.replace(",", "."))
                     readonly property bool valid: /^[+-]?(?:[0-9]+(?:[.,][0-9]?)?|[.,][0-9])$/.test(text) && db >= -60 && db <= 12
                     x: 8; width: 60; anchors.verticalCenter: parent.verticalCenter

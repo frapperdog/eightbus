@@ -54,6 +54,7 @@ Rectangle {
                 x: 154
                 width: 44
                 anchors.verticalCenter: parent.verticalCenter
+                lightBar: true
                 text: qsTr("Mute"); name: qsTr("Mute %1").arg(row.app.name)
                 on: row.app.mute
                 onToggled: desk.set("app." + row.app.id + ".mute", !row.app.mute)
@@ -86,6 +87,7 @@ Rectangle {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 text: Math.round(row.app.volume) + "%"
+                font.family: Theme.mono
                 color: Theme.ink
                 font.pixelSize: Theme.small
             }

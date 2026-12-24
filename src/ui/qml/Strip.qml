@@ -108,7 +108,7 @@ Rectangle {
                 anchors.centerIn: parent
                 text: meter.clipped ? qsTr("CLIP") : meter.peak <= -100 ? "—" : meter.peak.toFixed(1)
                 color: meter.clipped ? Theme.well : meter.peak >= -6 ? meter.amber : Theme.quiet
-                font.pixelSize: 10; font.bold: true
+                font.family: Theme.mono; font.pixelSize: 10; font.bold: true
             }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Reset %1 peak").arg(root.label)
@@ -150,12 +150,10 @@ Rectangle {
             onSideways: (step) => root.sideways(step)
         }
     }
-    Text {
+    GainReadout {
         anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height - 56
-        text: Theme.dbText(fader.value) + (fader.value > -60 ? " dB" : "")
-        color: Theme.ink
-        font.pixelSize: Theme.body
+        y: parent.height - 57
+        fader: root.fader
     }
     Row {
         x: 6
@@ -163,12 +161,14 @@ Rectangle {
         spacing: 4
         Key {
             width: (root.width - 16) / 2
+            lightBar: true
             text: qsTr("Mute"); name: qsTr("Mute %1").arg(root.label)
             on: root.muted
             onToggled: desk.set("strip." + root.key + ".mute", !root.muted)
         }
         Key {
             width: (root.width - 16) / 2
+            lightBar: true
             text: qsTr("Solo"); name: qsTr("Solo %1").arg(root.label)
             tint: Theme.solo
             on: root.soloed

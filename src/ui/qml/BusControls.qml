@@ -56,6 +56,7 @@ Item {
         x: 180
         width: 44
         anchors.verticalCenter: parent.verticalCenter
+        lightBar: true
         text: qsTr("Mute"); name: qsTr("Mute bus %1").arg(root.key)
         on: root.muted
         onToggled: desk.set("bus." + root.key + ".mute", !root.muted)
@@ -81,6 +82,7 @@ Item {
             }
         }
         Fader {
+            id: busFader
             y: 13
             width: parent.width
             height: parent.height - 14
@@ -98,18 +100,16 @@ Item {
             anchors.centerIn: parent
             text: meter.clipped ? qsTr("CLIP") : meter.peak <= -100 ? "—" : meter.peak.toFixed(1)
             color: meter.clipped ? Theme.well : meter.peak >= -6 ? meter.amber : Theme.quiet
-            font.pixelSize: 10; font.bold: true
+            font.family: Theme.mono; font.pixelSize: 10; font.bold: true
         }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Reset %1 peak").arg(root.key)
         Accessible.onPressAction: meter.reset()
         MouseArea { anchors.fill: parent; onClicked: meter.reset() }
     }
-    Text {
+    GainReadout {
         anchors.right: parent.right
         y: 13 + (parent.height - 14 - height) / 2
-        text: Theme.dbText(desk.values["bus_" + root.key + "_gain"])
-        color: Theme.ink
-        font.pixelSize: Theme.body
+        fader: busFader
     }
 }

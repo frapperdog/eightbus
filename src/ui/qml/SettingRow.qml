@@ -107,6 +107,12 @@ FocusScope {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         text: root.valueText
+        width: root.valueWidth - 4
+        horizontalAlignment: Text.AlignRight
+        elide: Text.ElideRight
+        font.family: Theme.mono
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: 10
         color: Theme.ink
         font.pixelSize: Theme.body
     }
