@@ -1,0 +1,50 @@
+# Development
+
+## Build without installing
+
+Needs: `base-devel meson qt6-base qt6-declarative pipewire rnnoise catch2` (`python-numpy` only for the integration tests).
+
+```
+meson setup build --buildtype=release
+ninja -C build
+meson test -C build
+```
+
+Run `build/eightbus` and press **Start mixer**. A mixer started from a build folder ends when you log out, and may end when its terminal is closed. Stop an installed one first with `systemctl --user stop eightbus`.
+
+The programs are `eightbusd` (the mixer), `eightbus` (the window) and `eightbusctl` (the terminal tool). The last two talk to the first over a local socket, described in [architecture.md](architecture.md).
+
+If the daemon is killed hard, its devices stay so that apps do not jump to your speakers. Start it again to pick them up, or run `eightbusctl cleanup`.
+
+## Build the Arch package
+
+Needs `base-devel` and `git`. `makepkg` offers to install everything else.
+
+```
+git clone https://github.com/frapperdog/eightbus
+cd eightbus
+packaging/make-package.sh
+cd packaging/out && makepkg -si
+```
+
+Pushing a tag such as `v0.5.0` makes GitHub build the same package on a clean Arch system, test it and publish it as a release.
+
+## Tests
+
+`build/unit-tests "[timing]"` runs one more test that needs a computer with nothing else to do: a network stream between two mixers whose clocks differ.
+
+`tests/integration/` starts its own private PipeWire session and makes no sound. Network tests stay on this computer, and the MIDI controller and the desktop's shortcut service are stand-ins.
+
+```
+ninja -C build tap tonegen latency-probe window-test midi-source fake-portal
+python3 tests/integration/routing.py       # about 30 seconds
+python3 tests/integration/protocol.py
+python3 tests/integration/window.py        # the window, without showing it
+python3 tests/integration/latency.py
+python3 tests/integration/extras.py        # scenes, recorder, network, MIDI and hotkeys
+python3 tests/integration/soak.py 600 256  # 10 minutes: dropouts at a 256-frame buffer
+```
+
+`tests/hardware/devices.py` uses your real devices in the desktop session, so read its header first. It plays nothing unless you add `--noise`, and it will not start while an app is playing or recording. It needs `ninja -C build roundtrip`.
+
+`meson setup build-check -Drt_check=true` makes a build that aborts if the audio thread allocates, frees or locks.

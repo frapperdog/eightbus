@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Eightbus
+GenericName=Audio Mixer
+Comment=Mix microphones and apps into any output
+Exec=eightbus
+Icon=eightbus
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;Qt;
+Keywords=mixer;routing;microphone;equalizer;pipewire;
+StartupNotify=true

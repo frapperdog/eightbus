@@ -1,0 +1,2 @@
+option('rt_check', type: 'boolean', value: false,
+       description: 'Abort when the audio thread allocates, frees or takes a mutex (test builds)')

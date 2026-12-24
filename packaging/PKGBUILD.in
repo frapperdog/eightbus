@@ -1,0 +1,28 @@
+pkgname=eightbus
+pkgver=@version@
+pkgrel=1
+pkgdesc='Virtual mixing console for PipeWire: route microphones and apps to any output'
+arch=('x86_64')
+url='https://github.com/frapperdog/eightbus'
+license=('GPL-3.0-only')
+depends=('gcc-libs' 'glibc' 'hicolor-icon-theme' 'libpipewire' 'pipewire' 'pipewire-session-manager' 'qt6-base' 'qt6-declarative' 'rnnoise>=1:0.2')
+optdepends=('xdg-desktop-portal: global hotkeys')
+makedepends=('meson' 'pkgconf')
+checkdepends=('catch2')
+install=eightbus.install
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('@sha256@')
+
+build() {
+  meson setup --prefix=/usr --buildtype=plain "$pkgname-$pkgver" build
+  meson compile -C build
+}
+
+check() {
+  meson test -C build --print-errorlogs
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+  install -Dm644 "$pkgname-$pkgver/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

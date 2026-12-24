@@ -1,0 +1,661 @@
+#include "daemon/graph.hpp"
+
+#include <spa/control/control.h>
+#include <spa/param/audio/raw.h>
+#include <spa/param/props.h>
+#include <spa/pod/builder.h>
+#include <spa/pod/iter.h>
+#include <spa/pod/parser.h>
+
+#include <QDateTime>
+#include <QDebug>
+#include <algorithm>
+#include <cerrno>
+#include <cmath>
+
+#include "engine/rt_guard.hpp"
+
+namespace eightbus {
+namespace {
+
+constexpr const char* kMidiPort = "midi_in";
+
+constexpr int kRetryMs = 2000;
+
+struct VirtualDevice {
+    QString name;
+    QString description;
+    bool sink;
+    int index;  // strip for sinks, bus for sources
+};
+
+const std::vector<VirtualDevice>& virtualDevices() {
+    static const auto list = [] {
+        std::vector<VirtualDevice> all;
+        for (int i = 0; i < kVirtualStrips; ++i)
+            all.push_back({QString("eightbus.sink.v%1").arg(i + 1), QString("Eightbus V%1").arg(i + 1), true, kPhysicalStrips + i});
+        for (int i = 0; i < kVirtualBuses; ++i)
+            all.push_back({QString("eightbus.source.b%1").arg(i + 1), QString("Eightbus B%1").arg(i + 1), false, kHardwareBuses + i});
+        return all;
+    }();
+    return list;
+}
+
+bool isOurs(const QString& name) { return name.startsWith("eightbus."); }
+
+QString prop(const spa_dict* props, const char* key) {
+    const char* value = props ? spa_dict_lookup(props, key) : nullptr;
+    return value ? QString::fromUtf8(value) : QString();
+}
+
+QString latin(std::string_view text) { return QString::fromLatin1(text.data(), static_cast<int>(text.size())); }
+QString engineInput(int strip, int channel) { return "in_" + latin(kStripNames[strip]) + "_" + latin(kChannelNames[channel]); }
+QString engineOutput(int bus, int channel) { return "out_" + latin(kBusNames[bus]) + "_" + latin(kChannelNames[channel]); }
+
+}  // namespace
+
+// One link that we asked PipeWire to create.
+struct Graph::OwnLink {
+    Graph* graph;
+    PortPair ports;
+    pw_proxy* proxy;
+    spa_hook hook{};
+
+    OwnLink(Graph* owner, PortPair pair, pw_proxy* p) : graph(owner), ports(pair), proxy(p) {
+        static const pw_proxy_events events = [] {
+            pw_proxy_events e{};
+            e.version = PW_VERSION_PROXY_EVENTS;
+            e.removed = [](void* data) { static_cast<OwnLink*>(data)->lost(); };
+            e.error = [](void* data, int, int, const char*) { static_cast<OwnLink*>(data)->lost(); };
+            return e;
+        }();
+        pw_proxy_add_listener(proxy, &hook, &events, this);
+    }
+    ~OwnLink() {
+        spa_hook_remove(&hook);
+        pw_proxy_destroy(proxy);
+    }
+    void lost() {
+        // Someone removed it or it failed. Try again shortly rather than in a tight loop.
+        graph->retryAt_[ports] = QDateTime::currentMSecsSinceEpoch() + kRetryMs;
+        Graph* g = graph;
+        const PortPair pair = ports;
+        QMetaObject::invokeMethod(g, [g, pair] { g->ownLinks_.erase(pair); g->changed(); }, Qt::QueuedConnection);
+        QTimer::singleShot(kRetryMs + 50, g, [g] { g->changed(); });
+    }
+};
+
+// One app's playback stream, watched for its name, volume and mute.
+struct Graph::Stream {
+    Graph* graph;
+    pw_proxy* proxy;
+    spa_hook hook{};
+    App app;
+    std::vector<float> balance;  // per channel, 1 for the loudest. Kept at zero volume too.
+
+    Stream(Graph* owner, uint32_t id, pw_proxy* p) : graph(owner), proxy(p) {
+        app.id = id;
+        static const pw_node_events events = [] {
+            pw_node_events e{};
+            e.version = PW_VERSION_NODE_EVENTS;
+            e.info = [](void* data, const pw_node_info* info) {
+                // Updates about anything else arrive with an empty property list.
+                if (info->change_mask & PW_NODE_CHANGE_MASK_PROPS) static_cast<Stream*>(data)->onInfo(info->props);
+            };
+            e.param = [](void* data, int, uint32_t param, uint32_t, uint32_t, const spa_pod* pod) {
+                if (param == SPA_PARAM_Props && pod) static_cast<Stream*>(data)->onProps(pod);
+            };
+            return e;
+        }();
+        pw_node_add_listener(node(), &hook, &events, this);
+        uint32_t ids[] = {SPA_PARAM_Props};
+        pw_node_subscribe_params(node(), ids, 1);
+    }
+    ~Stream() {
+        spa_hook_remove(&hook);
+        pw_proxy_destroy(proxy);
+    }
+    pw_node* node() const { return reinterpret_cast<pw_node*>(proxy); }
+
+    void onInfo(const spa_dict* props) {
+        QString name = prop(props, PW_KEY_APP_NAME);
+        if (name.isEmpty()) name = prop(props, PW_KEY_NODE_DESCRIPTION);
+        if (name.isEmpty()) name = prop(props, PW_KEY_NODE_NAME);
+        app.name = name;
+        app.media = prop(props, PW_KEY_MEDIA_NAME);
+        emit graph->appsChanged();
+    }
+    void onProps(const spa_pod* pod) {
+        if (const spa_pod_prop* p = spa_pod_find_prop(pod, nullptr, SPA_PROP_mute)) spa_pod_get_bool(&p->value, &app.mute);
+        if (const spa_pod_prop* p = spa_pod_find_prop(pod, nullptr, SPA_PROP_channelVolumes)) {
+            float values[SPA_AUDIO_MAX_CHANNELS];
+            const uint32_t n = spa_pod_copy_array(&p->value, SPA_TYPE_Float, values, SPA_AUDIO_MAX_CHANNELS);
+            const float loudest = n ? *std::max_element(values, values + n) : 0;
+            if (balance.size() != n) balance.assign(n, 1);
+            if (loudest > 0)
+                for (uint32_t i = 0; i < n; ++i) balance[i] = values[i] / loudest;
+            // Desktop sliders show the cube root of the linear volume.
+            app.volume = std::cbrt(loudest);
+        }
+        emit graph->appsChanged();
+    }
+    template <typename Write>
+    void send(Write write) {
+        uint8_t buffer[1024];
+        spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
+        spa_pod_frame object;
+        spa_pod_builder_push_object(&b, &object, SPA_TYPE_OBJECT_Props, SPA_PARAM_Props);
+        write(&b);
+        pw_node_set_param(node(), SPA_PARAM_Props, 0, static_cast<const spa_pod*>(spa_pod_builder_pop(&b, &object)));
+    }
+    void setMute(bool on) {
+        send([on](spa_pod_builder* b) {
+            spa_pod_builder_prop(b, SPA_PROP_mute, 0);
+            spa_pod_builder_bool(b, on);
+        });
+    }
+    void setVolume(double volume) {
+        if (balance.empty()) return;
+        std::vector<float> channels = balance;
+        for (float& c : channels) c *= static_cast<float>(volume * volume * volume);
+        send([&channels](spa_pod_builder* b) {
+            spa_pod_builder_prop(b, SPA_PROP_channelVolumes, 0);
+            spa_pod_builder_array(b, sizeof(float), SPA_TYPE_Float, static_cast<uint32_t>(channels.size()), channels.data());
+        });
+    }
+};
+
+Graph::Graph(Engine& engine) : engine_(engine) {
+    pw_init(nullptr, nullptr);
+    loop_ = pw_main_loop_new(nullptr);
+    pw_loop* loop = pw_main_loop_get_loop(loop_);
+    pw_loop_enter(loop);
+    // PipeWire's control loop is driven from Qt's, so all control code shares one thread.
+    notifier_ = std::make_unique<QSocketNotifier>(pw_loop_get_fd(loop), QSocketNotifier::Read);
+    connect(notifier_.get(), &QSocketNotifier::activated, this, [loop] { pw_loop_iterate(loop, 0); });
+
+    reconcileTimer_.setSingleShot(true);
+    reconcileTimer_.setInterval(10);
+    connect(&reconcileTimer_, &QTimer::timeout, this, &Graph::reconcile);
+    reconnectTimer_.setSingleShot(true);
+    connect(&reconnectTimer_, &QTimer::timeout, this, &Graph::start);
+}
+
+Graph::~Graph() {
+    stopping_ = true;
+    disconnectCore();
+    notifier_.reset();
+    pw_loop_leave(pw_main_loop_get_loop(loop_));
+    pw_main_loop_destroy(loop_);
+}
+
+void Graph::start() {
+    if (stopping_ || core_) return;
+    if (connectCore()) {
+        reconnectDelay_ = 0;
+        return;
+    }
+    reconnectDelay_ = std::clamp(reconnectDelay_ * 2, 250, 5000);
+    reconnectTimer_.start(reconnectDelay_);
+}
+
+bool Graph::connectCore() {
+    context_ = pw_context_new(pw_main_loop_get_loop(loop_), nullptr, 0);
+    if (!context_) return false;
+    core_ = pw_context_connect(context_, nullptr, 0);
+    if (!core_) {
+        pw_context_destroy(context_);
+        context_ = nullptr;
+        return false;
+    }
+    static const pw_core_events coreEvents = [] {
+        pw_core_events e{};
+        e.version = PW_VERSION_CORE_EVENTS;
+        e.done = &Graph::onCoreDone;
+        e.error = &Graph::onCoreError;
+        return e;
+    }();
+    static const pw_registry_events registryEvents = [] {
+        pw_registry_events e{};
+        e.version = PW_VERSION_REGISTRY_EVENTS;
+        e.global = &Graph::onGlobal;
+        e.global_remove = &Graph::onGlobalRemove;
+        return e;
+    }();
+    pw_core_add_listener(core_, &coreHook_, &coreEvents, this);
+    registry_ = pw_core_get_registry(core_, PW_VERSION_REGISTRY, 0);
+    pw_registry_add_listener(registry_, &registryHook_, &registryEvents, this);
+    createEngineNode();
+    syncSeq_ = pw_core_sync(core_, PW_ID_CORE, 0);
+    return true;
+}
+
+void Graph::disconnectCore() {
+    ownLinks_.clear();
+    streams_.clear();
+    if (filter_) pw_filter_destroy(filter_);
+    filter_ = nullptr;
+    dropStale();
+    for (auto& [name, proxy] : created_) pw_proxy_destroy(proxy);
+    created_.clear();
+    if (registry_) {
+        spa_hook_remove(&registryHook_);
+        pw_proxy_destroy(reinterpret_cast<pw_proxy*>(registry_));
+        registry_ = nullptr;
+    }
+    if (core_) {
+        spa_hook_remove(&coreHook_);
+        pw_core_disconnect(core_);
+        core_ = nullptr;
+    }
+    if (context_) pw_context_destroy(context_);
+    context_ = nullptr;
+    nodes_.clear();
+    ports_.clear();
+    links_.clear();
+    retryAt_.clear();
+    listed_ = false;
+}
+
+void Graph::createEngineNode() {
+    static const pw_filter_events events = [] {
+        pw_filter_events e{};
+        e.version = PW_VERSION_FILTER_EVENTS;
+        e.process = &Graph::onProcess;
+        return e;
+    }();
+    static spa_hook hook;
+    hook = {};
+    filter_ = pw_filter_new(core_, "eightbus.engine",
+                            pw_properties_new(PW_KEY_NODE_NAME, "eightbus.engine", PW_KEY_NODE_DESCRIPTION, "Eightbus engine",
+                                              PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Filter",
+                                              PW_KEY_MEDIA_ROLE, "DSP", PW_KEY_NODE_LATENCY, "256/48000",
+                                              PW_KEY_NODE_ALWAYS_PROCESS, "true", PW_KEY_NODE_AUTOCONNECT, "false", nullptr));
+    pw_filter_add_listener(filter_, &hook, &events, this);
+
+    const auto addPort = [this](pw_direction direction, const QString& name, int channel) {
+        return pw_filter_add_port(filter_, direction, PW_FILTER_PORT_FLAG_MAP_BUFFERS, sizeof(void*),
+                                  pw_properties_new(PW_KEY_FORMAT_DSP, "32 bit float mono audio", PW_KEY_PORT_NAME,
+                                                    name.toUtf8().constData(), PW_KEY_AUDIO_CHANNEL,
+                                                    std::string(kChannelNames[channel]).c_str(), nullptr),
+                                  nullptr, 0);
+    };
+    for (int s = 0; s < kStrips; ++s)
+        for (int c = 0; c < stripChannels(s); ++c) inPorts_[inputPort(s, c)] = addPort(PW_DIRECTION_INPUT, engineInput(s, c), c);
+    for (int b = 0; b < kBuses; ++b)
+        for (int c = 0; c < kBusChannels; ++c) outPorts_[outputPort(b, c)] = addPort(PW_DIRECTION_OUTPUT, engineOutput(b, c), c);
+    midiPort_ = pw_filter_add_port(filter_, PW_DIRECTION_INPUT, PW_FILTER_PORT_FLAG_MAP_BUFFERS, sizeof(void*),
+                                   pw_properties_new(PW_KEY_FORMAT_DSP, "8 bit raw midi", PW_KEY_PORT_NAME, kMidiPort, nullptr), nullptr, 0);
+
+    if (pw_filter_connect(filter_, PW_FILTER_FLAG_RT_PROCESS, nullptr, 0) < 0) qWarning() << "could not start the engine node";
+}
+
+void Graph::onProcess(void* data, spa_io_position* position) {
+    auto* self = static_cast<Graph*>(data);
+    if (!position) return;
+    const auto frames = static_cast<uint32_t>(position->clock.duration);
+    const float* in[kInputPorts];
+    float* out[kOutputPorts];
+    for (int i = 0; i < kInputPorts; ++i) in[i] = static_cast<const float*>(pw_filter_get_dsp_buffer(self->inPorts_[i], frames));
+    for (int i = 0; i < kOutputPorts; ++i) out[i] = static_cast<float*>(pw_filter_get_dsp_buffer(self->outPorts_[i], frames));
+    self->engine_.process(in, out, static_cast<int>(frames), position->clock.rate.denom);
+    self->readMidi();
+}
+
+void Graph::readMidi() {
+    const RtScope scope;
+    pw_buffer* buffer = midiPort_ ? pw_filter_dequeue_buffer(midiPort_) : nullptr;
+    if (!buffer) return;
+    const spa_data& data = buffer->buffer->datas[0];
+    spa_pod_parser parser;
+    spa_pod_frame frame;
+    spa_pod_sequence sequence;
+    const void *body, *event;
+    spa_pod_control control;
+    if (data.data) {
+        spa_pod_parser_init_from_data(&parser, data.data, data.maxsize, data.chunk->offset, data.chunk->size);
+        if (spa_pod_parser_push_sequence_body(&parser, &frame, &sequence, &body) >= 0) {
+            while (spa_pod_parser_get_control_body(&parser, &control, &event) >= 0) {
+                // A full ring loses the message. The control thread empties it a hundred times a second.
+                if (control.type == SPA_CONTROL_Midi && control.value.size >= 2) {
+                    const auto* m = static_cast<const uint8_t*>(event);
+                    midi_.push({m[0], m[1], control.value.size > 2 ? m[2] : uint8_t{0}});
+                } else if (control.type == SPA_CONTROL_UMP && control.value.size >= 4) {
+                    // MIDI 1.0 messages inside the newer packet format.
+                    const uint32_t word = *static_cast<const uint32_t*>(event);
+                    if (word >> 28 == 2) midi_.push({static_cast<uint8_t>(word >> 16), static_cast<uint8_t>(word >> 8 & 0x7f), static_cast<uint8_t>(word & 0x7f)});
+                }
+            }
+        }
+    }
+    pw_filter_queue_buffer(midiPort_, buffer);
+}
+
+void Graph::createVirtualDevices() {
+    for (const auto& device : virtualDevices()) {
+        if (findNode(device.name) || created_.contains(device.name)) continue;
+        pw_properties* props = pw_properties_new(
+            PW_KEY_FACTORY_NAME, "support.null-audio-sink", PW_KEY_NODE_NAME, device.name.toUtf8().constData(),
+            PW_KEY_NODE_DESCRIPTION, device.description.toUtf8().constData(), PW_KEY_MEDIA_CLASS,
+            device.sink ? "Audio/Sink" : "Audio/Source/Virtual", "audio.position", "[ FL FR FC LFE RL RR SL SR ]",
+            // Survive a daemon crash, so apps go quiet instead of jumping to the speakers.
+            PW_KEY_OBJECT_LINGER, "true",
+            // Lowest priority: never volunteer as the default device.
+            PW_KEY_PRIORITY_SESSION, "0", nullptr);
+        auto* proxy = static_cast<pw_proxy*>(
+            pw_core_create_object(core_, "adapter", PW_TYPE_INTERFACE_Node, PW_VERSION_NODE, &props->dict, 0));
+        pw_properties_free(props);
+        if (proxy) created_[device.name] = proxy;
+        else qWarning() << "could not create" << device.name;
+    }
+}
+
+void Graph::onCoreDone(void* data, uint32_t id, int seq) {
+    auto* self = static_cast<Graph*>(data);
+    if (id != PW_ID_CORE || seq != self->syncSeq_ || self->listed_) return;
+    self->listed_ = true;
+    self->changed();
+}
+
+void Graph::onCoreError(void* data, uint32_t id, int, int res, const char* message) {
+    auto* self = static_cast<Graph*>(data);
+    if (id != PW_ID_CORE || res != -EPIPE) {
+        qWarning() << "PipeWire:" << message;
+        return;
+    }
+    if (self->stopping_) return;
+    qWarning() << "PipeWire went away, reconnecting";
+    QMetaObject::invokeMethod(self, [self] {
+        self->disconnectCore();
+        emit self->devicesChanged();
+        emit self->appsChanged();
+        self->reconnectTimer_.start(250);
+    }, Qt::QueuedConnection);
+}
+
+void Graph::onGlobal(void* data, uint32_t id, uint32_t, const char* type, uint32_t, const spa_dict* props) {
+    auto* self = static_cast<Graph*>(data);
+    const QByteArray kind(type);
+    if (kind == PW_TYPE_INTERFACE_Node) {
+        self->nodes_[id] = {prop(props, PW_KEY_NODE_NAME), prop(props, PW_KEY_NODE_DESCRIPTION), prop(props, PW_KEY_MEDIA_CLASS)};
+    } else if (kind == PW_TYPE_INTERFACE_Port) {
+        self->ports_[id] = {prop(props, PW_KEY_NODE_ID).toUInt(), prop(props, PW_KEY_PORT_NAME), prop(props, PW_KEY_AUDIO_CHANNEL),
+                            prop(props, PW_KEY_PORT_DIRECTION) == "out", prop(props, PW_KEY_FORMAT_DSP) == "8 bit raw midi"};
+        // Hardware ports carry the controller's own name in their alias.
+        if (const QString alias = prop(props, PW_KEY_PORT_ALIAS); self->ports_[id].midi && !alias.isEmpty() && prop(props, PW_KEY_PORT_NAME) != kMidiPort) self->ports_[id].name = alias;
+    } else if (kind == PW_TYPE_INTERFACE_Link) {
+        self->links_[id] = {prop(props, PW_KEY_LINK_OUTPUT_NODE).toUInt(), prop(props, PW_KEY_LINK_INPUT_NODE).toUInt()};
+    } else {
+        return;
+    }
+    self->changed();
+}
+
+void Graph::onGlobalRemove(void* data, uint32_t id) {
+    auto* self = static_cast<Graph*>(data);
+    if (const auto it = self->nodes_.find(id); it != self->nodes_.end()) {
+        if (const auto made = self->created_.find(it->second.name); made != self->created_.end()) {
+            // Not destroyed here: PipeWire may still be delivering events to it.
+            self->stale_.push_back(made->second);
+            self->created_.erase(made);
+        }
+        self->nodes_.erase(it);
+    } else if (!self->ports_.erase(id) && !self->links_.erase(id)) {
+        return;
+    }
+    self->changed();
+}
+
+void Graph::changed() {
+    if (listed_ && !stopping_ && !reconcileTimer_.isActive()) reconcileTimer_.start();
+}
+
+void Graph::dropStale() {
+    for (pw_proxy* proxy : stale_) pw_proxy_destroy(proxy);
+    stale_.clear();
+}
+
+void Graph::reconcile() {
+    if (!core_ || stopping_) return;
+    dropStale();
+    createVirtualDevices();
+    reconcileLinks();
+    reconcileStreams();
+    emit devicesChanged();
+    emit appsChanged();
+}
+
+std::optional<uint32_t> Graph::findNode(const QString& name) const {
+    if (name.isEmpty()) return std::nullopt;
+    for (const auto& [id, node] : nodes_)
+        if (node.name == name) return id;
+    return std::nullopt;
+}
+
+std::vector<uint32_t> Graph::portsOf(uint32_t node, bool output) const {
+    std::vector<uint32_t> result;
+    for (const auto& [id, port] : ports_)
+        if (port.node == node && port.output == output) result.push_back(id);
+    return result;
+}
+
+void Graph::linkCapture(std::set<PortPair>& wanted, int strip, uint32_t node) const {
+    const auto engine = findNode("eightbus.engine");
+    if (!engine) return;
+    const auto from = portsOf(node, true);
+    for (const uint32_t to : portsOf(*engine, false)) {
+        for (int c = 0; c < stripChannels(strip); ++c) {
+            if (ports_.at(to).name != engineInput(strip, c)) continue;
+            for (const uint32_t port : from) {
+                const QString& channel = ports_.at(port).channel;
+                // A one-channel microphone feeds both sides. Pro-audio profiles number their channels.
+                if (from.size() == 1 || channel == latin(kChannelNames[c]) || channel == QString("AUX%1").arg(c))
+                    wanted.insert({port, to});
+            }
+        }
+    }
+}
+
+void Graph::linkPlayback(std::set<PortPair>& wanted, int bus, uint32_t node) const {
+    const auto engine = findNode("eightbus.engine");
+    if (!engine) return;
+    const auto to = portsOf(node, false);
+    for (const uint32_t from : portsOf(*engine, true)) {
+        for (int c = 0; c < kBusChannels; ++c) {
+            if (ports_.at(from).name != engineOutput(bus, c)) continue;
+            for (const uint32_t port : to) {
+                const QString& channel = ports_.at(port).channel;
+                if ((to.size() == 1 && c < 2) || channel == latin(kChannelNames[c]) || channel == QString("AUX%1").arg(c))
+                    wanted.insert({from, port});
+            }
+        }
+    }
+}
+
+void Graph::reconcileLinks() {
+    std::set<PortPair> wanted;
+    for (const auto& device : virtualDevices()) {
+        const auto node = findNode(device.name);
+        if (!node) continue;
+        if (device.sink) linkCapture(wanted, device.index, *node);
+        else linkPlayback(wanted, device.index, *node);
+    }
+    for (int s = 0; s < kPhysicalStrips; ++s)
+        if (const auto node = findNode(stripDevice_[s])) linkCapture(wanted, s, *node);
+    for (int b = 0; b < kHardwareBuses; ++b)
+        if (const auto node = findNode(busDevice_[b])) linkPlayback(wanted, b, *node);
+
+    if (midiOn_)
+        if (const auto engine = findNode("eightbus.engine"))
+            for (const auto& [to, port] : ports_)
+                if (port.node == *engine && port.name == kMidiPort)
+                    for (const auto& [from, source] : ports_)
+                        if (isController(source)) wanted.insert({from, to});
+
+    std::erase_if(ownLinks_, [&](const auto& item) { return !wanted.contains(item.first); });
+    std::erase_if(retryAt_, [&](const auto& item) { return !wanted.contains(item.first); });
+
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    for (const PortPair& pair : wanted) {
+        if (ownLinks_.contains(pair)) continue;
+        if (const auto it = retryAt_.find(pair); it != retryAt_.end() && it->second > now) continue;
+        pw_properties* props = pw_properties_new(nullptr, nullptr);
+        pw_properties_setf(props, PW_KEY_LINK_OUTPUT_PORT, "%u", pair.first);
+        pw_properties_setf(props, PW_KEY_LINK_INPUT_PORT, "%u", pair.second);
+        auto* proxy = static_cast<pw_proxy*>(
+            pw_core_create_object(core_, "link-factory", PW_TYPE_INTERFACE_Link, PW_VERSION_LINK, &props->dict, 0));
+        pw_properties_free(props);
+        if (proxy) ownLinks_[pair] = std::make_unique<OwnLink>(this, pair, proxy);
+    }
+}
+
+bool Graph::isController(const Port& port) const {
+    const auto node = nodes_.find(port.node);
+    return port.midi && port.output && node != nodes_.end() && node->second.mediaClass == "Midi/Bridge";
+}
+
+QStringList Graph::midiDevices() const {
+    QStringList names;
+    for (const auto& [id, port] : ports_)
+        // Every system has this one. It is a loop for programs, not a controller.
+        if (isController(port) && !port.name.contains("Midi Through")) names << port.name;
+    return names;
+}
+
+void Graph::setMidi(bool on) {
+    if (on == midiOn_) return;
+    midiOn_ = on;
+    changed();
+}
+
+void Graph::reconcileStreams() {
+    std::erase_if(streams_, [&](const auto& item) { return !nodes_.contains(item.first); });
+    for (const auto& [id, node] : nodes_) {
+        if (node.mediaClass != "Stream/Output/Audio" || streams_.contains(id)) continue;
+        auto* proxy = static_cast<pw_proxy*>(pw_registry_bind(registry_, id, PW_TYPE_INTERFACE_Node, PW_VERSION_NODE, 0));
+        if (proxy) streams_[id] = std::make_unique<Stream>(this, id, proxy);
+    }
+    std::map<uint32_t, int> stripOf;
+    for (const auto& device : virtualDevices())
+        if (const auto id = device.sink ? findNode(device.name) : std::nullopt) stripOf[*id] = device.index;
+    for (auto& [id, stream] : streams_) stream->app.strip = -1;
+    for (const auto& [id, link] : links_)
+        if (const auto app = streams_.find(link.outNode); app != streams_.end())
+            if (const auto strip = stripOf.find(link.inNode); strip != stripOf.end()) app->second->app.strip = strip->second;
+}
+
+std::vector<App> Graph::apps() const {
+    std::vector<App> result;
+    for (const auto& [id, stream] : streams_) result.push_back(stream->app);
+    return result;
+}
+
+void Graph::setAppVolume(uint32_t id, double volume) {
+    if (const auto it = streams_.find(id); it != streams_.end()) it->second->setVolume(volume);
+}
+
+void Graph::setAppMute(uint32_t id, bool mute) {
+    if (const auto it = streams_.find(id); it != streams_.end()) it->second->setMute(mute);
+}
+
+void Graph::bindStrip(int strip, const QString& nodeName) {
+    stripDevice_[strip] = nodeName;
+    changed();
+}
+
+void Graph::bindBus(int bus, const QString& nodeName) {
+    busDevice_[bus] = nodeName;
+    changed();
+}
+
+bool Graph::stripConnected(int strip) const {
+    return findNode(strip < kPhysicalStrips ? stripDevice_[strip] : QString("eightbus.sink.v%1").arg(strip - kPhysicalStrips + 1)).has_value();
+}
+
+bool Graph::busConnected(int bus) const {
+    return findNode(bus < kHardwareBuses ? busDevice_[bus] : QString("eightbus.source.b%1").arg(bus - kHardwareBuses + 1)).has_value();
+}
+
+std::vector<Device> Graph::devices() const {
+    std::vector<Device> result;
+    for (const auto& [id, node] : nodes_) {
+        if (isOurs(node.name)) continue;
+        const bool sink = node.mediaClass == "Audio/Sink" || node.mediaClass == "Audio/Duplex";
+        const bool source = node.mediaClass.startsWith("Audio/Source") || node.mediaClass == "Audio/Duplex";
+        if (sink) result.push_back({node.name, node.description, false});
+        if (source) result.push_back({node.name, node.description, true});
+    }
+    return result;
+}
+
+void Graph::roundtrip() {
+    if (!core_) return;
+    struct Wait {
+        int seq;
+        bool done = false;
+    } wait{};
+    static const pw_core_events events = [] {
+        pw_core_events e{};
+        e.version = PW_VERSION_CORE_EVENTS;
+        e.done = [](void* data, uint32_t, int seq) {
+            auto* w = static_cast<Wait*>(data);
+            if (seq == w->seq) w->done = true;
+        };
+        return e;
+    }();
+    spa_hook hook{};
+    pw_core_add_listener(core_, &hook, &events, &wait);
+    wait.seq = pw_core_sync(core_, PW_ID_CORE, 0);
+    const qint64 deadline = QDateTime::currentMSecsSinceEpoch() + 2000;
+    while (!wait.done && QDateTime::currentMSecsSinceEpoch() < deadline)
+        if (pw_loop_iterate(pw_main_loop_get_loop(loop_), 100) < 0) break;
+    spa_hook_remove(&hook);
+}
+
+void Graph::shutdown() {
+    stopping_ = true;
+    reconcileTimer_.stop();
+    reconnectTimer_.stop();
+    if (!core_) return;
+    ownLinks_.clear();
+    streams_.clear();
+    for (const auto& device : virtualDevices())
+        if (const auto id = findNode(device.name)) pw_registry_destroy(registry_, *id);
+    roundtrip();
+    disconnectCore();
+}
+
+int Graph::cleanup() {
+    Engine unused;
+    Graph graph(unused);
+    // Look only: no engine node and no devices of our own.
+    graph.stopping_ = true;
+    graph.context_ = pw_context_new(pw_main_loop_get_loop(graph.loop_), nullptr, 0);
+    graph.core_ = graph.context_ ? pw_context_connect(graph.context_, nullptr, 0) : nullptr;
+    if (!graph.core_) return -1;
+    static const pw_core_events coreEvents = [] {
+        pw_core_events e{};
+        e.version = PW_VERSION_CORE_EVENTS;
+        return e;
+    }();
+    static const pw_registry_events registryEvents = [] {
+        pw_registry_events e{};
+        e.version = PW_VERSION_REGISTRY_EVENTS;
+        e.global = &Graph::onGlobal;
+        e.global_remove = &Graph::onGlobalRemove;
+        return e;
+    }();
+    pw_core_add_listener(graph.core_, &graph.coreHook_, &coreEvents, &graph);
+    graph.registry_ = pw_core_get_registry(graph.core_, PW_VERSION_REGISTRY, 0);
+    pw_registry_add_listener(graph.registry_, &graph.registryHook_, &registryEvents, &graph);
+    graph.roundtrip();
+    std::vector<uint32_t> found;
+    for (const auto& device : virtualDevices())
+        for (const auto& [id, node] : graph.nodes_)
+            if (node.name == device.name) found.push_back(id);
+    for (const uint32_t id : found) pw_registry_destroy(graph.registry_, id);
+    graph.roundtrip();
+    return static_cast<int>(found.size());
+}
+
+}  // namespace eightbus

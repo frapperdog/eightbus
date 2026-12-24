@@ -1,0 +1,25 @@
+<RCC>
+  <qresource prefix="/eightbus">
+    <file alias="qmldir">qml/qmldir</file>
+    <file alias="Theme.qml">qml/Theme.qml</file>
+    <file alias="Main.qml">qml/Main.qml</file>
+    <file alias="Strip.qml">qml/Strip.qml</file>
+    <file alias="RouteGrid.qml">qml/RouteGrid.qml</file>
+    <file alias="BusControls.qml">qml/BusControls.qml</file>
+    <file alias="AppPanel.qml">qml/AppPanel.qml</file>
+    <file alias="SoundPanel.qml">qml/SoundPanel.qml</file>
+    <file alias="EqEditor.qml">qml/EqEditor.qml</file>
+    <file alias="SettingRow.qml">qml/SettingRow.qml</file>
+    <file alias="Fader.qml">qml/Fader.qml</file>
+    <file alias="Meter.qml">qml/Meter.qml</file>
+    <file alias="Key.qml">qml/Key.qml</file>
+    <file alias="DevicePicker.qml">qml/DevicePicker.qml</file>
+    <file alias="Entry.qml">qml/Entry.qml</file>
+    <file alias="ScrollList.qml">qml/ScrollList.qml</file>
+    <file alias="ScenesPage.qml">qml/ScenesPage.qml</file>
+    <file alias="RecordPage.qml">qml/RecordPage.qml</file>
+    <file alias="NetworkPage.qml">qml/NetworkPage.qml</file>
+    <file alias="MidiPage.qml">qml/MidiPage.qml</file>
+    <file alias="HotkeysPage.qml">qml/HotkeysPage.qml</file>
+  </qresource>
+</RCC>

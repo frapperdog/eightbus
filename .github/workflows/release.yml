@@ -1,0 +1,58 @@
+# Builds the Arch package on a clean Arch system. A version tag also publishes it as a release.
+name: Package
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    permissions:
+      contents: write
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm git github-cli hicolor-icon-theme catch2 meson pkgconf libpipewire pipewire wireplumber qt6-base qt6-declarative rnnoise
+      - uses: actions/checkout@v5
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        run: |
+          grep -q "version: '${GITHUB_REF_NAME#v}'" meson.build
+      - name: Build and test the package
+        run: |
+          git config --global --add safe.directory "$PWD"
+          packaging/make-package.sh
+          useradd -m builder
+          chown -R builder packaging/out
+          cd packaging/out && runuser -u builder -- makepkg --noconfirm
+      - name: Install it, look at it and remove it
+        run: |
+          cd packaging/out
+          rm -f eightbus-debug-*.pkg.tar.zst
+          pacman -U --noconfirm eightbus-*.pkg.tar.zst
+          pacman -Ql eightbus
+          eightbusd --version
+          eightbusctl help
+          ! ldd /usr/bin/eightbus /usr/bin/eightbusd /usr/bin/eightbusctl | grep 'not found'
+          pacman -R --noconfirm eightbus
+          sha256sum eightbus-*.pkg.tar.zst | tee SHA256SUMS
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export GH_REPO=$GITHUB_REPOSITORY
+          title="Eightbus ${GITHUB_REF_NAME#v}"
+          # The release already exists when the tag was made on GitHub's release page.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file packaging/release-notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$title" --notes-file packaging/release-notes.md
+          fi
+          gh release upload "$GITHUB_REF_NAME" --clobber packaging/out/eightbus-*.pkg.tar.zst packaging/out/SHA256SUMS

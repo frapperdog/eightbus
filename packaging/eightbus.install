@@ -1,0 +1,32 @@
+# Runs a systemctl command for everyone who is logged in.
+_for_each_user() {
+  local dir uid name
+  for dir in /run/user/*; do
+    uid=${dir##*/}
+    [ "$uid" -ge 1000 ] 2>/dev/null && [ -S "$dir/systemd/private" ] || continue
+    name=$(id -nu "$uid" 2>/dev/null) || continue
+    runuser -u "$name" -- env XDG_RUNTIME_DIR="$dir" DBUS_SESSION_BUS_ADDRESS="unix:path=$dir/bus" systemctl --user "$@" >/dev/null 2>&1
+  done
+  return 0
+}
+
+post_install() {
+  # Later logins start it by themselves.
+  _for_each_user daemon-reload
+  _for_each_user start eightbus.service
+}
+
+post_upgrade() {
+  _for_each_user daemon-reload
+  echo "The running mixer keeps the old version, so your sound is not interrupted."
+  echo "To switch: systemctl --user restart eightbus"
+}
+
+pre_remove() {
+  # A normal stop also removes the virtual devices.
+  _for_each_user stop eightbus.service
+}
+
+post_remove() {
+  _for_each_user daemon-reload
+}

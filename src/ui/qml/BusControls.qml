@@ -1,0 +1,97 @@
+import QtQuick
+import "."
+
+Item {
+    id: root
+    required property int bus
+    readonly property string key: Theme.buses[bus]
+    readonly property bool hardware: bus < 5
+    property bool selected: false
+    property alias soundKey: soundKey
+    signal soundRequested()
+    readonly property bool processed: {
+        const v = (name) => desk.values["bus_" + key + "_" + name]
+        if (v("eq_on") || v("mono") || v("mode") !== "direct" || v("limiter_ceiling") < 0 || v("return_reverb") || v("return_delay")) return true
+        return Theme.channels.some(c => v("trim_" + c) !== 0 || v("delay_" + c) !== 0)
+    }
+    readonly property bool muted: desk.values["bus_" + key + "_mute"]
+
+    Key {
+        id: soundKey
+        width: 28
+        height: 26
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.key
+        textSize: Theme.body
+        name: qsTr("Sound settings for bus %1").arg(root.key) + (root.processed ? qsTr(", in use") : "")
+        accent: true
+        tint: Theme.busInk
+        on: root.selected
+        onToggled: root.soundRequested()
+        // A bar under the name says that this bus changes the sound.
+        Rectangle { visible: root.processed; x: 6; y: parent.height - 5; width: parent.width - 12; height: 2; color: root.selected ? Theme.well : Theme.ink }
+    }
+    DevicePicker {
+        id: picker
+        visible: root.hardware
+        x: 32
+        width: 142
+        anchors.verticalCenter: parent.verticalCenter
+        name: qsTr("Device for bus %1").arg(root.key)
+        choices: desk.outputs
+        device: root.hardware ? desk.values["bus_" + root.key + "_device"] : ""
+        onChosen: (node) => desk.set("bus." + root.key + ".device", node)
+    }
+    Text {
+        visible: !root.hardware
+        x: 32
+        width: 142
+        anchors.verticalCenter: parent.verticalCenter
+        text: qsTr("Mic \u201cEightbus %1\u201d").arg(root.key)
+        color: Theme.quiet
+        font.pixelSize: Theme.small
+    }
+    Key {
+        id: mute
+        x: 180
+        width: 44
+        anchors.verticalCenter: parent.verticalCenter
+        text: qsTr("Mute"); name: qsTr("Mute bus %1").arg(root.key)
+        on: root.muted
+        onToggled: desk.set("bus." + root.key + ".mute", !root.muted)
+    }
+    Item {
+        x: 232
+        width: parent.width - x - 50
+        height: parent.height
+        Meter {
+            x: 7; y: 3
+            width: parent.width - 14
+            height: 9
+            channels: 2
+            horizontal: true
+            // Left and right, each showing the loudest channel on its side.
+            level: (c) => {
+                const t = desk.meterTick, b = root.bus
+                const side = c === 0 ? [0, 2, 3, 4, 6] : [1, 2, 3, 5, 7]
+                return Math.max(...side.map(i => desk.bus(b, i, t)))
+            }
+        }
+        Fader {
+            y: 13
+            width: parent.width
+            height: parent.height - 14
+            horizontal: true
+            name: qsTr("Bus %1 level").arg(root.key)
+            value: desk.values["bus_" + root.key + "_gain"]
+            onMoved: (db) => desk.set("bus." + root.key + ".gain", db)
+        }
+    }
+    Text {
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        text: Theme.dbText(desk.values["bus_" + root.key + "_gain"])
+        color: Theme.ink
+        font.pixelSize: Theme.body
+    }
+}
