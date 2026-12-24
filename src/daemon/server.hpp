@@ -8,6 +8,7 @@
 #include <QTimer>
 #include <map>
 
+#include "daemon/assignments.hpp"
 #include "daemon/console.hpp"
 #include "daemon/extras.hpp"
 
@@ -18,7 +19,7 @@ inline constexpr int kProtocol = 1;
 class Server : public QObject {
     Q_OBJECT
 public:
-    Server(Console& console, Graph& graph, Extras& extras, Meters& meters);
+    Server(Console& console, Graph& graph, Extras& extras, Assignments& assignments, Meters& meters);
     ~Server() override;
     bool listen(const QString& path);
     QString errorString() const { return server_.errorString(); }
@@ -50,6 +51,7 @@ private:
     Console& console_;
     Graph& graph_;
     Extras& extras_;
+    Assignments& assignments_;
     Meters& meters_;
     QTimer meterTimer_;
     QLocalServer server_;

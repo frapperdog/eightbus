@@ -8,6 +8,7 @@
 #include <csignal>
 #include <cstdio>
 
+#include "daemon/assignments.hpp"
 #include "daemon/console.hpp"
 #include "daemon/extras.hpp"
 #include "daemon/graph.hpp"
@@ -56,7 +57,8 @@ int main(int argc, char** argv) {
     eightbus::Graph graph(engine);
     eightbus::Console console(engine, graph, eightbus::statePath(), eightbus::scenesPath());
     eightbus::Extras extras(engine, graph, console);
-    eightbus::Server server(console, graph, extras, engine.meters());
+    eightbus::Assignments assignments(graph, eightbus::assignmentsPath());
+    eightbus::Server server(console, graph, extras, assignments, engine.meters());
     if (!server.listen(eightbus::socketPath())) {
         fprintf(stderr, "eightbusd: cannot open the control socket: %s\n", qPrintable(server.errorString()));
         return 1;

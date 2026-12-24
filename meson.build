@@ -33,10 +33,10 @@ guard_on = declare_dependency(sources: files('src/engine/rt_guard.cpp'),
 guard = get_option('rt_check') ? guard_on : declare_dependency()
 
 qt6 = import('qt6')
-daemon_moc = qt6.compile_moc(headers: ['src/daemon/graph.hpp', 'src/daemon/server.hpp', 'src/daemon/console.hpp', 'src/daemon/extras.hpp', 'src/daemon/hotkeys.hpp'],
+daemon_moc = qt6.compile_moc(headers: ['src/daemon/graph.hpp', 'src/daemon/assignments.hpp', 'src/daemon/server.hpp', 'src/daemon/console.hpp', 'src/daemon/extras.hpp', 'src/daemon/hotkeys.hpp'],
   include_directories: inc, dependencies: [qt_core, qt_net, qt_dbus])
 daemon_src = files('src/daemon/graph.cpp', 'src/daemon/console.cpp', 'src/daemon/server.cpp', 'src/daemon/state.cpp',
-  'src/daemon/extras.cpp', 'src/daemon/hotkeys.cpp')
+  'src/daemon/extras.cpp', 'src/daemon/hotkeys.cpp', 'src/daemon/identity.cpp', 'src/daemon/assignments.cpp')
 
 eightbusd = executable('eightbusd', 'src/daemon/main.cpp', daemon_src, daemon_moc,
   include_directories: inc, dependencies: [core, qt_core, qt_net, qt_dbus, pipewire, guard], install: true)
@@ -69,7 +69,7 @@ install_data('data/eightbus.svg', install_dir: get_option('datadir') / 'icons/hi
 if catch2.found()
   unit = executable('unit-tests', 'tests/test_params.cpp', 'tests/test_mixer.cpp', 'tests/test_processors.cpp', 'tests/test_effects.cpp', 'tests/test_engine.cpp',
     'tests/test_media.cpp',
-    'tests/test_state.cpp', 'src/daemon/state.cpp',
+    'tests/test_state.cpp', 'src/daemon/state.cpp', 'tests/test_identity.cpp', 'src/daemon/identity.cpp',
     include_directories: inc, dependencies: [core, qt_core, catch2, threads, guard_on])
   test('unit', unit, timeout: 180)
 endif

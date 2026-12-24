@@ -9,7 +9,9 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <algorithm>
 #include <array>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -30,11 +32,16 @@ struct Device {
 // An app playing sound. Volume is on the 0-1 scale that desktop mixers show.
 struct App {
     uint32_t id = 0;
+    uint64_t client = 0;  // the connection it came through, by its serial number, which is never used again
+    QString key;          // the same for every stream of one app, also after a restart
     QString name;
+    QString icon;
     QString media;
     double volume = 1;
     bool mute = false;
     int strip = -1;  // the strip it plays into, -1 when it bypasses the mixer
+    bool movable = true;
+    bool playing = false;
 };
 
 struct MidiMessage {
@@ -66,6 +73,14 @@ public:
     bool hasApp(uint32_t id) const { return streams_.contains(id); }
     void setAppVolume(uint32_t id, double volume);
     void setAppMute(uint32_t id, bool mute);
+    // Plays an app into a virtual strip, or with -1 wherever the desktop sends it. False if the app refuses to be moved.
+    bool moveApp(uint32_t id, int strip);
+    bool hasClient(uint64_t serial) const {
+        return std::any_of(clients_.begin(), clients_.end(), [serial](const auto& c) { return c.second == serial; });
+    }
+    // Asked once for every new stream: the strip it belongs in, -1 for the desktop's choice, or nothing to leave it alone.
+    using Home = std::function<std::optional<int>(const App&)>;
+    void setHome(Home home) { home_ = std::move(home); }
 
     // Listens to every MIDI controller while on.
     void setMidi(bool on);
@@ -92,6 +107,7 @@ private:
     using PortPair = std::pair<uint32_t, uint32_t>;  // output port, input port
     struct OwnLink;
     struct Stream;
+    struct Metadata;
 
     void readMidi();
     static void onProcess(void* data, struct spa_io_position* position);
@@ -110,6 +126,8 @@ private:
     void reconcile();
     void reconcileLinks();
     void reconcileStreams();
+    void sendTarget(Stream& stream);
+    void targetChanged(uint32_t id, const QString& value);
     bool isController(const Port& port) const;
     std::vector<uint32_t> portsOf(uint32_t node, bool output) const;
     std::optional<uint32_t> findNode(const QString& name) const;
@@ -146,8 +164,12 @@ private:
     std::map<PortPair, std::unique_ptr<OwnLink>> ownLinks_;
     std::map<PortPair, qint64> retryAt_;
     std::map<uint32_t, std::unique_ptr<Stream>> streams_;
+    std::map<uint32_t, uint64_t> clients_;  // serial numbers
+    std::unique_ptr<Metadata> metadata_;  // the session manager's notes on where streams should go
+    Home home_;
     std::map<QString, pw_proxy*> created_;
     std::vector<pw_proxy*> stale_;  // devices that vanished, waiting to be freed
+    std::vector<std::unique_ptr<Stream>> staleStreams_;
 };
 
 }  // namespace eightbus

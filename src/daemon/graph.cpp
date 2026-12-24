@@ -1,5 +1,6 @@
 #include "daemon/graph.hpp"
 
+#include <pipewire/extensions/metadata.h>
 #include <spa/control/control.h>
 #include <spa/param/audio/raw.h>
 #include <spa/param/props.h>
@@ -12,7 +13,9 @@
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <cstring>
 
+#include "daemon/identity.hpp"
 #include "engine/rt_guard.hpp"
 
 namespace eightbus {
@@ -21,6 +24,9 @@ namespace {
 constexpr const char* kMidiPort = "midi_in";
 
 constexpr int kRetryMs = 2000;
+// The session manager puts a new stream back where it was last time. For this long, our own choice wins.
+constexpr int kSettleMs = 2000;
+constexpr const char* kTargetKey = "target.object";
 
 struct VirtualDevice {
     QString name;
@@ -49,6 +55,8 @@ QString prop(const spa_dict* props, const char* key) {
 }
 
 QString latin(std::string_view text) { return QString::fromLatin1(text.data(), static_cast<int>(text.size())); }
+// What the session manager is told: a device by name, or -1 for the desktop's own choice.
+QString targetFor(int strip) { return strip < 0 ? QString("-1") : QString("eightbus.sink.v%1").arg(strip - kPhysicalStrips + 1); }
 QString engineInput(int strip, int channel) { return "in_" + latin(kStripNames[strip]) + "_" + latin(kChannelNames[channel]); }
 QString engineOutput(int bus, int channel) { return "out_" + latin(kBusNames[bus]) + "_" + latin(kChannelNames[channel]); }
 
@@ -91,6 +99,9 @@ struct Graph::Stream {
     pw_proxy* proxy;
     spa_hook hook{};
     App app;
+    std::optional<int> wanted;   // where we sent it
+    bool met = false;
+    qint64 since = QDateTime::currentMSecsSinceEpoch();
     std::vector<float> balance;  // per channel, 1 for the loudest. Kept at zero volume too.
 
     Stream(Graph* owner, uint32_t id, pw_proxy* p) : graph(owner), proxy(p) {
@@ -100,7 +111,10 @@ struct Graph::Stream {
             e.version = PW_VERSION_NODE_EVENTS;
             e.info = [](void* data, const pw_node_info* info) {
                 // Updates about anything else arrive with an empty property list.
-                if (info->change_mask & PW_NODE_CHANGE_MASK_PROPS) static_cast<Stream*>(data)->onInfo(info->props);
+                auto* self = static_cast<Stream*>(data);
+                if (info->change_mask & PW_NODE_CHANGE_MASK_STATE) self->app.playing = info->state == PW_NODE_STATE_RUNNING;
+                if (info->change_mask & PW_NODE_CHANGE_MASK_PROPS) self->onInfo(info->props);
+                else if (info->change_mask & PW_NODE_CHANGE_MASK_STATE) emit self->graph->appsChanged();
             };
             e.param = [](void* data, int, uint32_t param, uint32_t, uint32_t, const spa_pod* pod) {
                 if (param == SPA_PARAM_Props && pod) static_cast<Stream*>(data)->onProps(pod);
@@ -118,11 +132,21 @@ struct Graph::Stream {
     pw_node* node() const { return reinterpret_cast<pw_node*>(proxy); }
 
     void onInfo(const spa_dict* props) {
-        QString name = prop(props, PW_KEY_APP_NAME);
-        if (name.isEmpty()) name = prop(props, PW_KEY_NODE_DESCRIPTION);
-        if (name.isEmpty()) name = prop(props, PW_KEY_NODE_NAME);
-        app.name = name;
         app.media = prop(props, PW_KEY_MEDIA_NAME);
+        if (!met) {
+            met = true;
+            QMap<QString, QString> all;
+            const spa_dict_item* item;
+            spa_dict_for_each(item, props) all[QString::fromUtf8(item->key)] = QString::fromUtf8(item->value);
+            const AppIdentity who = identify(all);
+            app.key = who.key;
+            app.name = who.name;
+            app.icon = who.icon;
+            if (const auto client = graph->clients_.find(all[PW_KEY_CLIENT_ID].toUInt()); client != graph->clients_.end()) app.client = client->second;
+            app.movable = all["node.dont-move"] != "true" && all[PW_KEY_NODE_DONT_RECONNECT] != "true";
+            if (app.movable && graph->home_) wanted = graph->home_(app);
+            if (wanted) graph->sendTarget(*this);
+        }
         emit graph->appsChanged();
     }
     void onProps(const spa_pod* pod) {
@@ -162,6 +186,30 @@ struct Graph::Stream {
             spa_pod_builder_prop(b, SPA_PROP_channelVolumes, 0);
             spa_pod_builder_array(b, sizeof(float), SPA_TYPE_Float, static_cast<uint32_t>(channels.size()), channels.data());
         });
+    }
+};
+
+struct Graph::Metadata {
+    Graph* graph;
+    uint32_t id;
+    pw_proxy* proxy;
+    spa_hook hook{};
+
+    Metadata(Graph* owner, uint32_t global, pw_proxy* p) : graph(owner), id(global), proxy(p) {
+        static const pw_metadata_events events = [] {
+            pw_metadata_events e{};
+            e.version = PW_VERSION_METADATA_EVENTS;
+            e.property = [](void* data, uint32_t subject, const char* key, const char*, const char* value) {
+                if (key && !std::strcmp(key, kTargetKey)) static_cast<Metadata*>(data)->graph->targetChanged(subject, QString::fromUtf8(value));
+                return 0;
+            };
+            return e;
+        }();
+        pw_metadata_add_listener(reinterpret_cast<pw_metadata*>(proxy), &hook, &events, this);
+    }
+    ~Metadata() {
+        spa_hook_remove(&hook);
+        pw_proxy_destroy(proxy);
     }
 };
 
@@ -232,7 +280,9 @@ bool Graph::connectCore() {
 
 void Graph::disconnectCore() {
     ownLinks_.clear();
+    metadata_.reset();
     streams_.clear();
+    clients_.clear();
     if (filter_) pw_filter_destroy(filter_);
     filter_ = nullptr;
     dropStale();
@@ -385,6 +435,21 @@ void Graph::onGlobal(void* data, uint32_t id, uint32_t, const char* type, uint32
         if (const QString alias = prop(props, PW_KEY_PORT_ALIAS); self->ports_[id].midi && !alias.isEmpty() && prop(props, PW_KEY_PORT_NAME) != kMidiPort) self->ports_[id].name = alias;
     } else if (kind == PW_TYPE_INTERFACE_Link) {
         self->links_[id] = {prop(props, PW_KEY_LINK_OUTPUT_NODE).toUInt(), prop(props, PW_KEY_LINK_INPUT_NODE).toUInt()};
+    } else if (kind == PW_TYPE_INTERFACE_Client) {
+        self->clients_[id] = prop(props, PW_KEY_OBJECT_SERIAL).toULongLong();
+        return;
+    } else if (kind == PW_TYPE_INTERFACE_Metadata && prop(props, PW_KEY_METADATA_NAME) == "default" && !self->stopping_) {
+        // A new one appears after a restart of the session manager, which then knows nothing of our wishes.
+        // Its predecessor is not destroyed here: PipeWire may still be delivering events to it.
+        QMetaObject::invokeMethod(self, [self, id] {
+            if (!self->registry_) return;
+            auto* proxy = static_cast<pw_proxy*>(pw_registry_bind(self->registry_, id, PW_TYPE_INTERFACE_Metadata, PW_VERSION_METADATA, 0));
+            if (!proxy) return;
+            self->metadata_ = std::make_unique<Metadata>(self, id, proxy);
+            for (auto& [stream, s] : self->streams_)
+                if (s->wanted) self->sendTarget(*s);
+        }, Qt::QueuedConnection);
+        return;
     } else {
         return;
     }
@@ -393,11 +458,23 @@ void Graph::onGlobal(void* data, uint32_t id, uint32_t, const char* type, uint32
 
 void Graph::onGlobalRemove(void* data, uint32_t id) {
     auto* self = static_cast<Graph*>(data);
+    if (self->clients_.erase(id)) return;
+    if (self->metadata_ && self->metadata_->id == id) {
+        QMetaObject::invokeMethod(self, [self, id] { if (self->metadata_ && self->metadata_->id == id) self->metadata_.reset(); }, Qt::QueuedConnection);
+        return;
+    }
     if (const auto it = self->nodes_.find(id); it != self->nodes_.end()) {
         if (const auto made = self->created_.find(it->second.name); made != self->created_.end()) {
             // Not destroyed here: PipeWire may still be delivering events to it.
             self->stale_.push_back(made->second);
             self->created_.erase(made);
+        }
+        // Numbers are used again soon, and the next stream must not inherit this one's place.
+        if (const auto s = self->streams_.find(id); s != self->streams_.end()) {
+            if (s->second->wanted && self->metadata_)
+                pw_metadata_set_property(reinterpret_cast<pw_metadata*>(self->metadata_->proxy), id, kTargetKey, nullptr, nullptr);
+            self->staleStreams_.push_back(std::move(s->second));
+            self->streams_.erase(s);
         }
         self->nodes_.erase(it);
     } else if (!self->ports_.erase(id) && !self->links_.erase(id)) {
@@ -413,6 +490,7 @@ void Graph::changed() {
 void Graph::dropStale() {
     for (pw_proxy* proxy : stale_) pw_proxy_destroy(proxy);
     stale_.clear();
+    staleStreams_.clear();
 }
 
 void Graph::reconcile() {
@@ -538,10 +616,16 @@ void Graph::reconcileStreams() {
     std::map<uint32_t, int> stripOf;
     for (const auto& device : virtualDevices())
         if (const auto id = device.sink ? findNode(device.name) : std::nullopt) stripOf[*id] = device.index;
+    std::set<uint32_t> linked;
     for (auto& [id, stream] : streams_) stream->app.strip = -1;
     for (const auto& [id, link] : links_)
-        if (const auto app = streams_.find(link.outNode); app != streams_.end())
+        if (const auto app = streams_.find(link.outNode); app != streams_.end()) {
+            linked.insert(link.outNode);
             if (const auto strip = stripOf.find(link.inNode); strip != stripOf.end()) app->second->app.strip = strip->second;
+        }
+    // A paused stream may have no links. It still belongs where it was sent.
+    for (auto& [id, stream] : streams_)
+        if (!linked.contains(id)) stream->app.strip = stream->wanted.value_or(-1);
 }
 
 std::vector<App> Graph::apps() const {
@@ -552,6 +636,32 @@ std::vector<App> Graph::apps() const {
 
 void Graph::setAppVolume(uint32_t id, double volume) {
     if (const auto it = streams_.find(id); it != streams_.end()) it->second->setVolume(volume);
+}
+
+bool Graph::moveApp(uint32_t id, int strip) {
+    const auto it = streams_.find(id);
+    if (it == streams_.end() || !it->second->app.movable) return false;
+    it->second->wanted = strip;
+    sendTarget(*it->second);
+    changed();
+    return true;
+}
+
+// Devices go by name. The target then still counts after the mixer was restarted, and the session manager,
+// which only remembers targets given by number, does not bring back a move that nobody asked to remember.
+void Graph::sendTarget(Stream& stream) {
+    if (!metadata_ || !stream.wanted) return;
+    pw_metadata_set_property(reinterpret_cast<pw_metadata*>(metadata_->proxy), stream.app.id, kTargetKey, "Spa:String",
+                             targetFor(*stream.wanted).toUtf8().constData());
+}
+
+void Graph::targetChanged(uint32_t id, const QString& value) {
+    const auto it = streams_.find(id);
+    if (it == streams_.end() || !it->second->wanted) return;
+    Stream& stream = *it->second;
+    if (value == targetFor(*stream.wanted)) return;
+    if (QDateTime::currentMSecsSinceEpoch() - stream.since < kSettleMs) sendTarget(stream);
+    else if (!value.isEmpty()) stream.wanted.reset();  // moved in the desktop's own settings, which is fine
 }
 
 void Graph::setAppMute(uint32_t id, bool mute) {

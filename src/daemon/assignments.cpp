@@ -1,0 +1,146 @@
+#include "daemon/assignments.hpp"
+
+#include <QDebug>
+
+#include "daemon/state.hpp"
+
+namespace eightbus {
+namespace {
+constexpr std::size_t kMostSaved = 500;
+constexpr int kLongestKey = 128;
+QJsonObject problem(const char* code, const QString& app) { return {{"code", code}, {"key", app}}; }
+}  // namespace
+
+std::optional<int> Assignments::placeFromText(const QString& text) {
+    if (text == "default") return -1;
+    const auto strip = stripIndex(text.toStdString());
+    return strip && *strip >= kPhysicalStrips ? strip : std::nullopt;
+}
+
+QString Assignments::placeToText(int strip) { return strip < 0 ? QString("default") : QString::fromLatin1(kStripNames[strip].data()); }
+
+Assignments::Assignments(Graph& graph, QString path) : graph_(graph), path_(std::move(path)) {
+    load();
+    graph_.setHome([this](const App& app) { return home(app); });
+}
+
+void Assignments::load() {
+    const LoadResult loaded = loadState(path_);
+    if (!loaded.setAside.isEmpty()) qWarning() << "saved app assignments were unreadable, moved to" << loaded.setAside;
+    for (auto it = loaded.values.begin(); it != loaded.values.end(); ++it) {
+        const QJsonObject item = it->toObject();
+        const auto strip = placeFromText(item["strip"].toString());
+        if (it.key().isEmpty() || it.key().size() > kLongestKey || !strip) {
+            qWarning() << "ignored saved app" << it.key();
+            continue;
+        }
+        saved_[it.key()] = {item["name"].toString(it.key()), item["icon"].toString(), *strip};
+    }
+}
+
+bool Assignments::save() const {
+    QJsonObject values;
+    for (const auto& [key, app] : saved_) values[key] = QJsonObject{{"name", app.name}, {"icon", app.icon}, {"strip", placeToText(app.strip)}};
+    const bool ok = saveState(path_, values);
+    if (!ok) qWarning() << "could not save" << path_;
+    return ok;
+}
+
+std::optional<int> Assignments::home(const App& app) {
+    if (const auto it = saved_.find(app.key); it != saved_.end()) return it->second.strip;
+    if (const auto it = visits_.find(app.key); it != visits_.end()) {
+        std::erase_if(it->second.clients, [this](uint64_t serial) { return !graph_.hasClient(serial); });
+        if (!it->second.clients.empty()) return it->second.strip;
+        visits_.erase(it);  // it was closed since, and nobody asked to remember it
+    }
+    return std::nullopt;
+}
+
+QJsonObject Assignments::moveStream(uint32_t id, const QString& place) {
+    const auto strip = placeFromText(place);
+    if (!strip) return problem("unknown_strip", place);
+    if (!graph_.hasApp(id)) return problem("unknown_app", QString::number(id));
+    if (!graph_.moveApp(id, *strip)) return problem("cannot_move", QString::number(id));
+    return {};
+}
+
+QJsonObject Assignments::moveApp(const QString& key, const QString& place) {
+    const auto strip = placeFromText(place);
+    if (!strip) return problem("unknown_strip", place);
+    std::set<uint64_t> clients;
+    bool found = false, moved = false;
+    for (const App& app : graph_.apps()) {
+        if (app.key != key) continue;
+        found = true;
+        moved |= graph_.moveApp(app.id, *strip);
+        clients.insert(app.client);
+    }
+    if (!found) return problem("unknown_app", key);
+    if (!moved) return problem("cannot_move", key);
+    if (saved_.contains(key)) return remember(key, place);
+    visits_[key] = {*strip, clients};
+    return {};
+}
+
+QJsonObject Assignments::remember(const QString& key, const QString& place) {
+    if (key.isEmpty() || key.size() > kLongestKey) return problem("unknown_app", key);
+    std::optional<int> strip;
+    if (!place.isEmpty()) strip = placeFromText(place);
+    if (!place.isEmpty() && !strip) return problem("unknown_strip", place);
+    const auto before = saved_.find(key);
+    Saved next = before == saved_.end() ? Saved{key, {}, -1} : before->second;
+    bool running = false;
+    for (const App& app : graph_.apps()) {
+        if (app.key != key) continue;
+        running = true;
+        next.name = app.name;
+        if (!app.icon.isEmpty()) next.icon = app.icon;
+        if (!place.isEmpty()) continue;
+        if (strip && *strip != app.strip) return problem("several_places", key);
+        strip = app.strip;
+    }
+    if (!strip) return problem("unknown_app", key);
+    if (before == saved_.end() && saved_.size() >= kMostSaved) return problem("too_many", key);
+    next.strip = *strip;
+    const auto undo = saved_;
+    saved_[key] = next;
+    if (!save()) {
+        saved_ = undo;
+        return problem("cannot_save", key);
+    }
+    visits_.erase(key);
+    if (running && !place.isEmpty())
+        for (const App& app : graph_.apps())
+            if (app.key == key) graph_.moveApp(app.id, *strip);
+    emit changed();
+    return {};
+}
+
+QJsonObject Assignments::forget(const QString& key) {
+    const auto it = saved_.find(key);
+    if (it == saved_.end()) return problem("unknown_app", key);
+    const auto undo = saved_;
+    // It stays where it is until it is closed.
+    Visit visit{it->second.strip, {}};
+    for (const App& app : graph_.apps())
+        if (app.key == key) visit.clients.insert(app.client);
+    saved_.erase(it);
+    if (!save()) {
+        saved_ = undo;
+        return problem("cannot_save", key);
+    }
+    if (!visit.clients.empty()) visits_[key] = visit;
+    emit changed();
+    return {};
+}
+
+QJsonArray Assignments::saved() const {
+    std::set<QString> running;
+    for (const App& app : graph_.apps()) running.insert(app.key);
+    QJsonArray list;
+    for (const auto& [key, app] : saved_)
+        list.append(QJsonObject{{"app", key}, {"name", app.name}, {"icon", app.icon}, {"strip", placeToText(app.strip)}, {"running", running.contains(key)}});
+    return list;
+}
+
+}  // namespace eightbus

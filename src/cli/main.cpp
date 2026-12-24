@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalSocket>
+#include <QRegularExpression>
 #include <cstdio>
 
 #include "protocol/params.hpp"
@@ -24,6 +25,10 @@ const char* const kUsage =
     "  unbind <strip|bus>                      stop using it\n"
     "  devices                                 list devices that can be bound\n"
     "  apps                                    list apps that are playing\n"
+    "  move <app|number> v1|v2|v3|default      play an app, or one stream of it, into a strip\n"
+    "  remember <app> [v1|v2|v3|default]       do so whenever it starts, by default where it plays now\n"
+    "  forget <app>                            stop doing so\n"
+    "  remembered                              list remembered apps\n"
     "  status [--json]                         show connections and changed values\n"
     "  toggle <key>                            switch something on or off\n"
     "  scenes                                  list saved scenes\n"
@@ -179,8 +184,24 @@ int main(int argc, char** argv) {
         for (const auto& item : Connection().request({{"op", "apps"}})["apps"].toArray()) {
             const QJsonObject a = item.toObject();
             const QString strip = a["strip"].toString();
-            printf("app.%d  %s  %s  volume %g%s\n", a["id"].toInt(), qPrintable(strip.isEmpty() ? "-" : strip), qPrintable(a["name"].toString()),
+            printf("app.%d  %s  %s  %s  volume %g%s\n", a["id"].toInt(), qPrintable(strip.isEmpty() ? "-" : strip), qPrintable(a["app"].toString()), qPrintable(a["name"].toString()),
                    a["volume"].toDouble(), a["mute"].toBool() ? "  muted" : "");
+        }
+    } else if (command == "move" && count == 2) {
+        bool isStream = false;
+        const int id = QString(args[1]).remove(QRegularExpression("^app\\.")).toInt(&isStream);
+        QJsonObject message{{"op", "app.move"}, {"strip", args[2]}};
+        if (isStream) message["stream"] = id;
+        else message["app"] = args[1];
+        Connection().request(message);
+    } else if (command == "remember" && (count == 1 || count == 2)) {
+        Connection().request({{"op", "app.remember"}, {"app", args[1]}, {"strip", count == 2 ? args[2] : QString()}});
+    } else if (command == "forget" && count == 1) {
+        Connection().request({{"op", "app.forget"}, {"app", args[1]}});
+    } else if (command == "remembered" && count == 0) {
+        for (const auto& item : Connection().request({{"op", "apps"}})["saved"].toArray()) {
+            const QJsonObject a = item.toObject();
+            printf("%s  %s  %s%s\n", qPrintable(a["app"].toString()), qPrintable(a["strip"].toString()), qPrintable(a["name"].toString()), a["running"].toBool() ? "  playing" : "");
         }
     } else if (command == "toggle" && count == 1) {
         Connection().request({{"op", "toggle"}, {"key", args[1]}});

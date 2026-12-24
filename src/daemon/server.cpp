@@ -13,7 +13,8 @@ constexpr qint64 kMaxBacklog = 1024 * 1024;
 QJsonObject extrasEvent(const QJsonObject& now) { return {{"event", "extras"}, {"extras", now}}; }
 }  // namespace
 
-Server::Server(Console& console, Graph& graph, Extras& extras, Meters& meters) : console_(console), graph_(graph), extras_(extras), meters_(meters) {
+Server::Server(Console& console, Graph& graph, Extras& extras, Assignments& assignments, Meters& meters)
+    : console_(console), graph_(graph), extras_(extras), assignments_(assignments), meters_(meters) {
     server_.setSocketOptions(QLocalServer::UserAccessOption);
     connect(&server_, &QLocalServer::newConnection, this, &Server::accept);
     connect(&console_, &Console::valuesChanged, this, [this](int revision, int origin, const QJsonObject& values) {
@@ -24,11 +25,13 @@ Server::Server(Console& console, Graph& graph, Extras& extras, Meters& meters) :
         if (now != lastDevices_) broadcast(&Client::devices, now);
         lastDevices_ = now;
     });
-    connect(&graph_, &Graph::appsChanged, this, [this] {
+    const auto tellApps = [this] {
         const QJsonObject now = appsEvent();
         if (now != lastApps_) broadcast(&Client::apps, now);
         lastApps_ = now;
-    });
+    };
+    connect(&graph_, &Graph::appsChanged, this, tellApps);
+    connect(&assignments_, &Assignments::changed, this, tellApps);
     connect(&extras_, &Extras::changed, this, [this](const QJsonObject& now) { broadcast(&Client::extras, extrasEvent(now)); });
     meterTimer_.setInterval(33);
     meterTimer_.setTimerType(Qt::PreciseTimer);
@@ -45,7 +48,7 @@ Server::~Server() {
     for (const auto& [socket, client] : clients_) socket->disconnect(this);
 }
 
-QJsonObject Server::appsEvent() const { return {{"event", "apps"}, {"apps", appList()}}; }
+QJsonObject Server::appsEvent() const { return {{"event", "apps"}, {"apps", appList()}, {"saved", assignments_.saved()}}; }
 
 void Server::sendMeters() {
     bool wanted = false;
@@ -130,6 +133,12 @@ void Server::handle(QLocalSocket* socket, const QByteArray& line) {
         reply["devices"] = deviceList();
     } else if (op == "apps") {
         reply["apps"] = appList();
+        reply["saved"] = assignments_.saved();
+    } else if (op == "app.move" || op == "app.remember" || op == "app.forget") {
+        const QString app = request["app"].toString(), strip = request["strip"].toString();
+        const QJsonObject error = op == "app.remember" ? assignments_.remember(app, strip) : op == "app.forget" ? assignments_.forget(app)
+            : request.contains("stream") ? assignments_.moveStream(static_cast<uint32_t>(request["stream"].toInt()), strip) : assignments_.moveApp(app, strip);
+        if (!error.isEmpty()) return fail(error);
     } else if (op == "toggle") {
         if (const QJsonObject error = console_.toggle(request["key"].toString(), 0); !error.isEmpty()) return fail(error);
         reply["rev"] = console_.revision();
@@ -200,7 +209,7 @@ void Server::broadcast(bool Client::*topic, const QJsonObject& message) {
 QJsonArray Server::appList() const {
     QJsonArray list;
     for (const App& a : graph_.apps())
-        list.append(QJsonObject{{"id", static_cast<int>(a.id)}, {"name", a.name}, {"media", a.media}, {"volume", std::round(a.volume * 1000) / 10},
+        list.append(QJsonObject{{"id", static_cast<int>(a.id)}, {"app", a.key}, {"name", a.name}, {"icon", a.icon}, {"movable", a.movable}, {"playing", a.playing}, {"media", a.media}, {"volume", std::round(a.volume * 1000) / 10},
                                 {"mute", a.mute}, {"strip", a.strip < 0 ? QString() : QString::fromLatin1(kStripNames[a.strip].data())}});
     return list;
 }
