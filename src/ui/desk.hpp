@@ -72,7 +72,7 @@ public:
     // The prefix is for example "strip.in1.eq." or "bus.A1.eq.FL.".
     Q_INVOKABLE QVariantList eqCurve(const QString& prefix, int points) const;
     // Asks the mixer to do something, for example run("scene.load", {name: "Late night"}).
-    Q_INVOKABLE void run(const QString& op, const QVariantMap& with);
+    Q_INVOKABLE int run(const QString& op, const QVariantMap& with);
     // Takes a path or a file address, as dropped from a file manager.
     Q_INVOKABLE void play(const QString& file);
     // The newest 50 recordings: {name, path}.
@@ -90,6 +90,7 @@ public:
     bool restarting() const { return restartTimeout_.isActive(); }
 
 signals:
+    void appReply(int id, const QString& error, int skipped, int total);
     void restartingChanged();
     void runningChanged();
     void devicesChanged();
@@ -129,6 +130,7 @@ private:
     QString problem_;
     bool metersActive_ = true;
     bool greeted_ = false, audio_ = false, solo_ = false;
+    int lastAppRequest_ = 0;
     int self_ = -1, tick_ = 0, nextId_ = 1, helloId_ = 0, getId_ = 0;
 };
 

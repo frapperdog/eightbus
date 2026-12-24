@@ -1,8 +1,25 @@
 # Eightbus
 
-A virtual mixing console for Linux, built on PipeWire. Send any microphone or app to any mix of headphones, speakers and virtual microphones, and shape the sound on the way.
+**A PipeWire mixer for Linux.** Put games, music and calls on separate faders. Choose what reaches your headphones, speakers, recordings and voice chat from one window.
 
-![The mixer: eight strips on top, the routing grid below them, and the outputs on the right](docs/images/mixer.png)
+[Install on Arch](#install-on-arch-linux) · [Set up a mix](#first-steps) · [Route apps](#route-your-apps) · [Build from source](docs/development.md) · [Releases](https://github.com/frapperdog/eightbus/releases)
+
+![Eightbus mixer with eight input strips, a routing matrix and eight output buses](docs/images/mixer.png)
+
+## How a mix works
+
+An app plays into a **strip**. Each lit socket in that strip’s column sends its audio to an **output bus**. A1–A5 go to physical devices. B1–B3 appear as microphones that other apps can record.
+
+For example, if you want to hear a private call while streaming a game, set A1 to your headphones and choose **Eightbus B1** as an audio input in your streaming software.
+
+| Source | Strip | A1 · Headphones | B1 · Stream |
+|---|---|---|---|
+| Game | V1 | On | On |
+| Music | V2 | On | Off |
+| Voice chat | V3 | On | Off |
+| Microphone | Input 1 | Off | On |
+
+Check that the streaming software isn’t also capturing all desktop audio. Make a short test recording before going live.
 
 ## What it does
 
@@ -17,19 +34,17 @@ A virtual mixing console for Linux, built on PipeWire. Send any microphone or ap
 - **Network audio.** Send and receive up to eight VBAN streams each way, for example to a second computer.
 - **MIDI controllers and global hotkeys.** Teach a knob or button to move a fader, mute or solo, and mute, solo, route or change scenes with keys that work in every app.
 - **Always there.** The mixer starts when you log in and runs in the background. Closing the window keeps audio running. On desktops with a system tray, click the Eightbus icon or launch Eightbus again to restore the same window. Right-click the icon to show or hide the window, open settings, or start, stop or restart the mixer. **Restart mixer** briefly interrupts audio and ends active recordings. **Quit Eightbus** exits the interface and leaves the mixer running. Turn off **Settings → General → Close to system tray** to exit the interface on close.
-- **No added delay.** In tests, the mixer, EQ and limiters add 0 samples on top of PipeWire's own buffer. Only two processors need time, and only on the strip that uses them: noise removal takes 30 ms and pitch 21.5 ms.
+- **Processing latency.** In tests, the mixer, EQ and limiters add 0 samples on top of PipeWire's own buffer. Only two processors need time, and only on the strip that uses them: noise removal takes 30 ms and pitch 21.5 ms.
 
 ## Install on Arch Linux
 
-1. Download the file ending in `.pkg.tar.zst` from the [latest release](https://github.com/frapperdog/eightbus/releases/latest).
-2. Install it from the folder it is in. `pacman` fetches everything else it needs.
+Download the x86_64 package and `SHA256SUMS` from the [latest release](https://github.com/frapperdog/eightbus/releases/latest) into the same empty folder. Open a terminal there and verify the download before installing.
 
-```
-sudo pacman -Syu
-sudo pacman -U eightbus-*-x86_64.pkg.tar.zst
+```sh
+sha256sum -c SHA256SUMS && sudo pacman -U ./eightbus-*-x86_64.pkg.tar.zst
 ```
 
-The mixer starts at once, and at every login for every user of the computer. Your default devices are not changed.
+The package starts the mixer at login for each desktop user. It leaves your default devices alone. On an upgrade, the previous mixer keeps running until you restart it. Finish any recording, quit the interface from the tray, then run `systemctl --user restart eightbus` and reopen Eightbus. Audio will briefly cut out.
 
 To build the package yourself, or to use another distribution, see [building and testing](docs/development.md). It needs PipeWire 1.4 and Qt 6.4 or newer, and has only been used on Arch so far.
 
@@ -52,7 +67,18 @@ The **Apps** panel lists every app that plays sound, with its own icon and the c
 - **Right-click** an app for all of its actions in one menu. **Undo** at the bottom takes back the last change.
 - **Saved** lists the remembered apps, running or not. Change where they go or forget them there.
 
-A few programs do not let their sound be moved. Their list is greyed out.
+### Check a move
+
+Starting with 0.6.1, the Apps panel reports what PipeWire has linked. A destination in the picker can still be pending, especially when playback is paused.
+
+| Status | What to check |
+|---|---|
+| Moving… | Eightbus has requested the destination and is waiting for a link. |
+| Connected | The stream links to the requested destination. If you hear nothing, check mute, the fader, the routing grid and the output device. |
+| Unconfirmed | Resume playback, expand the app and check each stream. If necessary, select the destination again. |
+| Some streams could not be moved | The application restricts those streams. Expand the row to see which controls are disabled. |
+
+If a move loses all links, Eightbus tries to repair the connection directly to the selected virtual input. It never uses a different live strip for recovery. **Default** leaves routing to the desktop. Use `eightbusctl apps` to inspect individual streams from a terminal.
 
 ![Dragging an app onto a virtual strip: the strips it can go to light up](docs/images/apps.png)
 
@@ -97,7 +123,7 @@ In the sound settings, arrows step a slider, Shift steps finely, and 0 or a doub
 eightbusctl devices                     # list what can be bound
 eightbusctl bind A1 <output node.name>
 eightbusctl route v1 A1 on              # apps playing to "Eightbus V1" now reach that output
-eightbusctl apps                        # what plays, and where
+eightbusctl apps                        # stream IDs, destinations and routing status
 eightbusctl move spotify v2             # and: move spotify default
 eightbusctl remember spotify v2         # whenever it starts. And: forget spotify, remembered
 eightbusctl set strip.v1.gain -6

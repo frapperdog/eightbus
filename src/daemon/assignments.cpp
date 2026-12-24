@@ -79,16 +79,17 @@ QJsonObject Assignments::moveApp(const QString& key, const QString& place) {
     const auto strip = placeFromText(place);
     if (!strip) return problem("unknown_strip", place);
     std::set<uint64_t> clients;
-    bool found = false, moved = false;
+    std::vector<uint32_t> movable;
     for (const App& app : graph_.apps()) {
         if (app.key != key) continue;
-        found = true;
-        moved |= graph_.moveApp(app.id, *strip);
+        if (app.movable) movable.push_back(app.id);
         clients.insert(app.client);
     }
-    if (!found) return problem("unknown_app", key);
-    if (!moved) return problem("cannot_move", key);
+    if (clients.empty()) return problem("unknown_app", key);
+    if (movable.empty()) return problem("cannot_move", key);
+    // Save first. A failed save must not change live routes; remember() moves them once.
     if (saved_.contains(key)) return remember(key, place);
+    for (uint32_t id : movable) graph_.moveApp(id, *strip);
     visits_[key] = {*strip, clients};
     return {};
 }

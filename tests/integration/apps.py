@@ -3,6 +3,8 @@
 import json
 import os
 import signal
+import subprocess
+import tempfile
 import sys
 import time
 
@@ -76,8 +78,20 @@ try:
     for link in [str(o["id"]) for o in s.dump() if o["type"].endswith(":Link") and str(o["info"]["output-node-id"]) == song]:
         s.run("pw-cli", "destroy", link)
     wait(lambda: places("Spotify.Song") == set(), "links did not go away")
-    s.ctl("move", song, "v3")
-    check(goes_to("Spotify.Song", V3), "a stream that lost its links gets them back")
+    # Sample the entire metadata history. Checking only the final destination misses a brief detour.
+    with tempfile.TemporaryFile(mode="w+") as history:
+        monitor = s.spawn("stdbuf", "-oL", "pw-metadata", "-m", song, "target.object", stdout=history)
+        try:
+            wait(lambda: os.fstat(history.fileno()).st_size > 0, "metadata monitor did not start")
+            s.ctl("move", song, "v3")
+            check(goes_to("Spotify.Song", V3), "a stream that lost its links gets them back")
+            check(any(a[0] == "app." + song and a[-1] == "connected" for a in apps()), "the link is confirmed")
+        finally:
+            monitor.terminate()
+            monitor.wait(5)
+        history.seek(0)
+        targets = history.read()
+        check(V3 in targets and V1 not in targets and V2 not in targets, "repair never targets another strip")
     s.ctl("move", "spotify", "default")
     check(goes_to("Spotify.Song", OUT), "default gives it back to the desktop")
     s.ctl("move", "spotify", "v2")

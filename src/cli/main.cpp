@@ -80,6 +80,9 @@ public:
             if (error.contains("message")) text += ", " + error["message"].toString();
             die(text);
         }
+        if (reply["skipped"].toInt() > 0)
+            fprintf(stderr, "eightbusctl: %d of %d streams cannot be moved and were skipped\n",
+                    reply["skipped"].toInt(), reply["streams"].toInt());
         return reply;
     }
     QJsonObject next(int timeout) {
@@ -184,8 +187,9 @@ int main(int argc, char** argv) {
         for (const auto& item : Connection().request({{"op", "apps"}})["apps"].toArray()) {
             const QJsonObject a = item.toObject();
             const QString strip = a["strip"].toString();
-            printf("app.%d  %s  %s  %s  volume %g%s\n", a["id"].toInt(), qPrintable(strip.isEmpty() ? "-" : strip), qPrintable(a["app"].toString()), qPrintable(a["name"].toString()),
-                   a["volume"].toDouble(), a["mute"].toBool() ? "  muted" : "");
+            printf("app.%d  %s  %s  %s  volume %g%s%s\n", a["id"].toInt(), qPrintable(strip.isEmpty() ? "-" : strip), qPrintable(a["app"].toString()), qPrintable(a["name"].toString()),
+                   a["volume"].toDouble(), a["mute"].toBool() ? "  muted" : "",
+                   a["route"].toString().isEmpty() ? "" : qPrintable("  " + a["route"].toString()));
         }
     } else if (command == "move" && count == 2) {
         bool isStream = false;

@@ -136,9 +136,27 @@ void Server::handle(QLocalSocket* socket, const QByteArray& line) {
         reply["saved"] = assignments_.saved();
     } else if (op == "app.move" || op == "app.remember" || op == "app.forget") {
         const QString app = request["app"].toString(), strip = request["strip"].toString();
+        if (op == "app.move" && request.contains("stream") && request.contains("serial")) {
+            const auto apps = graph_.apps();
+            const auto id = static_cast<uint32_t>(request["stream"].toInt());
+            const auto serial = request["serial"].toString();
+            if (std::none_of(apps.begin(), apps.end(), [&](const App& a) {
+                    return a.id == id && QString::number(a.serial) == serial;
+                })) return fail({{"code", "unknown_app"}});
+        }
         const QJsonObject error = op == "app.remember" ? assignments_.remember(app, strip) : op == "app.forget" ? assignments_.forget(app)
             : request.contains("stream") ? assignments_.moveStream(static_cast<uint32_t>(request["stream"].toInt()), strip) : assignments_.moveApp(app, strip);
         if (!error.isEmpty()) return fail(error);
+        if (!request.contains("stream") && (op == "app.move" || (op == "app.remember" && !strip.isEmpty()))) {
+            int total = 0, skipped = 0;
+            for (const App& a : graph_.apps()) {
+                if (a.key != app) continue;
+                ++total;
+                if (!a.movable) ++skipped;
+            }
+            reply["streams"] = total;
+            reply["skipped"] = skipped;
+        }
     } else if (op == "toggle") {
         if (const QJsonObject error = console_.toggle(request["key"].toString(), 0); !error.isEmpty()) return fail(error);
         reply["rev"] = console_.revision();
@@ -209,7 +227,9 @@ void Server::broadcast(bool Client::*topic, const QJsonObject& message) {
 QJsonArray Server::appList() const {
     QJsonArray list;
     for (const App& a : graph_.apps())
-        list.append(QJsonObject{{"id", static_cast<int>(a.id)}, {"app", a.key}, {"name", a.name}, {"icon", a.icon}, {"movable", a.movable}, {"playing", a.playing}, {"media", a.media}, {"volume", std::round(a.volume * 1000) / 10},
+        list.append(QJsonObject{{"id", static_cast<int>(a.id)}, {"serial", QString::number(a.serial)},
+                                {"route", a.route}, {"target", a.target ? Assignments::placeToText(*a.target) : QString()},
+                                {"app", a.key}, {"name", a.name}, {"icon", a.icon}, {"movable", a.movable}, {"playing", a.playing}, {"media", a.media}, {"volume", std::round(a.volume * 1000) / 10},
                                 {"mute", a.mute}, {"strip", a.strip < 0 ? QString() : QString::fromLatin1(kStripNames[a.strip].data())}});
     return list;
 }

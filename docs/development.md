@@ -31,6 +31,8 @@ Pushing a tag such as `v0.5.0` makes GitHub build the same package on a clean Ar
 
 ## Tests
 
+`meson test -C build` runs the unit suite when Catch2 is available and the offscreen routing tests when Meson finds Qt 6’s QML test runner. The private PipeWire tests below require a session that can create local sockets. The app recovery test monitors `target.object` during forced link loss to catch even a brief move to an unrelated strip.
+
 `build/unit-tests "[timing]"` runs one more test that needs a computer with nothing else to do: a network stream between two mixers whose clocks differ.
 
 `tests/integration/` starts its own private PipeWire session and makes no sound. Network tests stay on this computer, and the MIDI controller and the desktop's shortcut service are stand-ins.

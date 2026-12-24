@@ -37,6 +37,12 @@ Rectangle {
         return Array.from(byKey.values()).map(a => describe(a)).sort((a, b) => a.name.localeCompare(b.name) || a.uid.localeCompare(b.uid))
     }
     function placeOf(stream) { return stream.strip || "default" }
+    function routeNote(streams) {
+        const failed = streams.filter(s => s.route === "unconfirmed").length
+        if (failed) return streams.length === 1 ? qsTr("Unconfirmed") : qsTr("%1 unconfirmed").arg(failed)
+        if (streams.some(s => s.route === "moving")) return qsTr("Moving…")
+        return ""
+    }
     function streamNote(s) { return s.mute ? qsTr("Muted") : s.playing ? qsTr("Playing") : qsTr("Paused") }
     // A row for the whole app. Its streams' rows have the same fields.
     function describe(a) {
@@ -45,7 +51,8 @@ Rectangle {
         return {
             uid: "app " + (a.app || first.id), kind: "app", app: a.app, stream: -1, name: a.name, image: a.image, saved: a.saved,
             streams: a.streams, count: a.streams.length, media: many ? "" : first.media,
-            note: many ? qsTr("%1 streams").arg(a.streams.length) : first.media && first.media !== a.name ? first.media : streamNote(first),
+            note: routeNote(a.streams) || (many ? qsTr("%1 streams").arg(a.streams.length)
+                  : first.media && first.media !== a.name ? first.media : streamNote(first)),
             place: a.streams.every(s => placeOf(s) === place) ? place : "mixed",
             movable: a.streams.some(s => s.movable !== false),
             mute: a.streams.every(s => s.mute),
@@ -56,7 +63,7 @@ Rectangle {
     function describeStream(a, s, number) {
         return {
             uid: "stream " + s.id, kind: "stream", app: a.app, stream: s.id, name: s.media || qsTr("Stream %1").arg(number), image: a.image, saved: a.saved,
-            streams: [s], count: 1, media: s.media, note: streamNote(s), place: placeOf(s), movable: s.movable !== false, mute: s.mute, volume: s.volume, open: false
+            streams: [s], count: 1, media: s.media, note: routeNote([s]) || streamNote(s), place: placeOf(s), movable: s.movable !== false, mute: s.mute, volume: s.volume, open: false
         }
     }
     readonly property var rows: {
@@ -110,40 +117,73 @@ Rectangle {
     Component.onCompleted: { playing.follow(rows); remembered.follow(savedRows) }
 
     // ---- What the user does
-    property var undo: null         // {text, run}
-    function offerUndo(text, run) { undo = { text, run }; undoEnds.restart() }
-    Timer { id: undoEnds; interval: 12000; onTriggered: root.undo = null }
-
+    property var undo: null
+    property string notice: ""
+    function offerUndo(text, run, id, move = null) {
+        undo = { text, run, id, move }
+        notice = ""
+        undoEnds.restart()
+    }
+    Timer { id: undoEnds; interval: 12000; onTriggered: { root.undo = null; root.notice = "" } }
+    Connections {
+        target: desk
+        function onRunningChanged() {
+            if (!desk.running) { root.undo = null; root.notice = "" }
+        }
+        function onAppReply(id, error, skipped, total) {
+            if (root.undo && root.undo.id !== id) return
+            if (error) {
+                root.undo = null
+                root.notice = qsTr("Could not apply change (%1).").arg(error)
+            } else if (skipped) {
+                root.notice = qsTr("%1 of %2 streams could not be moved.").arg(skipped).arg(total)
+            }
+            if (root.notice) undoEnds.restart()
+        }
+    }
+    function moveText(move) {
+        const now = move.before.map(b => desk.apps.find(s => s.id === b.id && s.serial === b.serial))
+        if (now.some(s => !s)) return qsTr("A stream ended. Check the current route.")
+        if (now.some(s => s.route === undefined)) return qsTr("Move requested. Update the mixer to verify.")
+        const linked = now.filter(s => s.target === move.place && s.route === "connected").length
+        if (linked === now.length) return qsTr("%1 connected to %2.").arg(move.name).arg(placeName(move.place))
+        if (now.some(s => s.route === "unconfirmed" && s.target === move.place))
+            return qsTr("%1 of %2 streams confirmed.").arg(linked).arg(now.length)
+        return qsTr("Moving %1 to %2…").arg(move.name).arg(placeName(move.place))
+    }
     function toggleOpen(app) { opened = Object.assign({}, opened, { [app]: !opened[app] }) }
     function send(row, place) {
-        const before = row.streams.map(s => ({ id: s.id, place: placeOf(s) }))
+        const before = row.streams.map(s => ({ id: s.id, serial: s.serial, place: placeOf(s), movable: s.movable }))
         const savedPlace = row.stream < 0 && row.saved ? desk.savedApps.find(a => a.app === row.app)?.strip : undefined
         const whole = row.stream < 0 && row.app !== ""
-        if (whole) desk.run("app.move", { app: row.app, strip: place })
-        else for (const s of before) desk.run("app.move", { stream: s.id, strip: place })
-        offerUndo(place === "default" ? qsTr("%1 now plays on the desktop\u2019s default output.").arg(row.name)
-                                      : qsTr("%1 now plays in %2.").arg(row.name).arg(placeName(place)), () => {
+        const id = desk.run("app.move", whole ? { app: row.app, strip: place }
+                           : { stream: before[0].id, serial: before[0].serial, strip: place })
+        offerUndo("", () => {
             if (savedPlace) desk.run("app.remember", { app: row.app, strip: savedPlace })
             else if (whole && row.place !== "mixed") return desk.run("app.move", { app: row.app, strip: row.place })
-            for (const s of before) if (s.place !== savedPlace) desk.run("app.move", { stream: s.id, strip: s.place })
-        })
+            for (const s of before) {
+                if (s.movable === false || s.place === savedPlace) continue
+                if (desk.apps.some(a => a.id === s.id && a.serial === s.serial))
+                    desk.run("app.move", { stream: s.id, serial: s.serial, strip: s.place })
+            }
+        }, id, { before, place, name: row.name })
     }
     function remember(row) {
         if (row.saved) forget(row)
         else if (row.place !== "mixed" && row.app !== "") {
-            desk.run("app.remember", { app: row.app, strip: row.place })
-            offerUndo(qsTr("%1 will always start in %2.").arg(row.name).arg(placeName(row.place)), () => desk.run("app.forget", { app: row.app }))
+            const id = desk.run("app.remember", { app: row.app, strip: row.place })
+            offerUndo(qsTr("%1 will always start in %2.").arg(row.name).arg(placeName(row.place)), () => desk.run("app.forget", { app: row.app }), id)
         }
     }
     function forget(row) {
         const place = desk.savedApps.find(a => a.app === row.app)?.strip
         if (!place) return
-        desk.run("app.forget", { app: row.app })
-        offerUndo(qsTr("%1 is no longer remembered.").arg(row.name), () => desk.run("app.remember", { app: row.app, strip: place }))
+        const id = desk.run("app.forget", { app: row.app })
+        offerUndo(qsTr("%1 is no longer remembered.").arg(row.name), () => desk.run("app.remember", { app: row.app, strip: place }), id)
     }
     function changeSaved(row, place) {
-        desk.run("app.remember", { app: row.app, strip: place })
-        offerUndo(qsTr("%1 will always start in %2.").arg(row.name).arg(placeName(place)), () => desk.run("app.remember", { app: row.app, strip: row.place }))
+        const id = desk.run("app.remember", { app: row.app, strip: place })
+        offerUndo(qsTr("%1 will always start in %2.").arg(row.name).arg(placeName(place)), () => desk.run("app.remember", { app: row.app, strip: row.place }), id)
     }
     function mute(row, on) { for (const s of row.streams) desk.set("app." + s.id + ".mute", on) }
     function volumesOf(row) { return row.streams.map(s => ({ id: s.id, volume: s.volume })) }
@@ -311,10 +351,10 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
             textFormat: Text.PlainText
-            text: root.undo ? root.undo.text
+            text: root.notice || (root.undo ? (root.undo.move ? root.moveText(root.undo.move) : root.undo.text)
                 : root.showSaved ? qsTr("Remembered apps return to their strip by themselves, even with this window closed.")
                 : root.canDrop ? qsTr("Drag an app onto V1, V2 or V3, or choose a strip from its list.")
-                : qsTr("Choose a strip from an app\u2019s list.")
+                : qsTr("Choose a strip from an app\u2019s list."))
             color: Theme.quiet
             font.pixelSize: Theme.small
         }
@@ -325,7 +365,7 @@ Rectangle {
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             text: qsTr("Undo"); accent: true
             Accessible.role: Accessible.Button
-            onToggled: { const last = root.undo; root.undo = null; last.run() }
+            onToggled: { const last = root.undo; root.undo = null; root.notice = ""; last.run() }
         }
     }
 }

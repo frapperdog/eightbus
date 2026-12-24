@@ -9,6 +9,9 @@
 #include <spa/pod/parser.h>
 
 #include <QDateTime>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include "daemon/routing.hpp"
 #include <QDebug>
 #include <algorithm>
 #include <cerrno>
@@ -29,7 +32,6 @@ constexpr int kSettleMs = 2000;
 // How long after moving a stream to check that it was connected, and how often to ask again.
 constexpr int kLinkCheckMs = 300;
 constexpr int kLinkChecks = 5;
-constexpr int kDetourMs = 150;
 constexpr const char* kTargetKey = "target.object";
 
 struct VirtualDevice {
@@ -104,13 +106,18 @@ struct Graph::Stream {
     spa_hook hook{};
     App app;
     std::optional<int> wanted;   // where we sent it
-    int sent = -1;               // the last target we set, which differs from wanted only while reconnecting it
+    QTimer verify;
+    int checks = 0;
+    bool repair = false;
     bool met = false;
     qint64 since = QDateTime::currentMSecsSinceEpoch();
     std::vector<float> balance;  // per channel, 1 for the loudest. Kept at zero volume too.
 
     Stream(Graph* owner, uint32_t id, pw_proxy* p) : graph(owner), proxy(p) {
         app.id = id;
+        app.serial = graph->nodes_.at(id).serial;
+        verify.setSingleShot(true);
+        QObject::connect(&verify, &QTimer::timeout, &verify, [this] { graph->checkLinked(*this); });
         static const pw_node_events events = [] {
             pw_node_events e{};
             e.version = PW_VERSION_NODE_EVENTS;
@@ -200,12 +207,18 @@ struct Graph::Metadata {
     pw_proxy* proxy;
     spa_hook hook{};
 
+    QString defaultSink;
     Metadata(Graph* owner, uint32_t global, pw_proxy* p) : graph(owner), id(global), proxy(p) {
         static const pw_metadata_events events = [] {
             pw_metadata_events e{};
             e.version = PW_VERSION_METADATA_EVENTS;
             e.property = [](void* data, uint32_t subject, const char* key, const char*, const char* value) {
-                if (key && !std::strcmp(key, kTargetKey)) static_cast<Metadata*>(data)->graph->targetChanged(subject, QString::fromUtf8(value));
+                auto* meta = static_cast<Metadata*>(data);
+                if (key && !std::strcmp(key, kTargetKey)) meta->graph->targetChanged(subject, QString::fromUtf8(value));
+                if (subject == 0 && key && !std::strcmp(key, "default.audio.sink")) {
+                    meta->defaultSink = QJsonDocument::fromJson(value ? value : "").object()["name"].toString();
+                    meta->graph->changed();
+                }
                 return 0;
             };
             return e;
@@ -432,7 +445,7 @@ void Graph::onGlobal(void* data, uint32_t id, uint32_t, const char* type, uint32
     auto* self = static_cast<Graph*>(data);
     const QByteArray kind(type);
     if (kind == PW_TYPE_INTERFACE_Node) {
-        self->nodes_[id] = {prop(props, PW_KEY_NODE_NAME), prop(props, PW_KEY_NODE_DESCRIPTION), prop(props, PW_KEY_MEDIA_CLASS)};
+        self->nodes_[id] = {prop(props, PW_KEY_NODE_NAME), prop(props, PW_KEY_NODE_DESCRIPTION), prop(props, PW_KEY_MEDIA_CLASS), prop(props, PW_KEY_OBJECT_SERIAL).toULongLong()};
     } else if (kind == PW_TYPE_INTERFACE_Port) {
         self->ports_[id] = {prop(props, PW_KEY_NODE_ID).toUInt(), prop(props, PW_KEY_PORT_NAME), prop(props, PW_KEY_AUDIO_CHANNEL),
                             prop(props, PW_KEY_PORT_DIRECTION) == "out", prop(props, PW_KEY_FORMAT_DSP) == "8 bit raw midi"};
@@ -478,6 +491,7 @@ void Graph::onGlobalRemove(void* data, uint32_t id) {
         if (const auto s = self->streams_.find(id); s != self->streams_.end()) {
             if (s->second->wanted && self->metadata_)
                 pw_metadata_set_property(reinterpret_cast<pw_metadata*>(self->metadata_->proxy), id, kTargetKey, nullptr, nullptr);
+            s->second->verify.stop();
             self->staleStreams_.push_back(std::move(s->second));
             self->streams_.erase(s);
         }
@@ -575,6 +589,29 @@ void Graph::reconcileLinks() {
                     for (const auto& [from, source] : ports_)
                         if (isController(source)) wanted.insert({from, to});
 
+    // A session manager can lose its links while still considering a stream connected.
+    // Repair only to the requested virtual sink. Never use another strip as a waypoint.
+    for (const auto& [id, stream] : streams_) {
+        if (!stream->repair || !stream->wanted || *stream->wanted < 0) continue;
+        const auto sink = destination(*stream->wanted);
+        const auto linked = peers(id);
+        if (!sink || !metadata_ || (!linked.empty() && linked != std::set<uint32_t>{*sink})) {
+            stream->repair = false;
+            continue;
+        }
+        const auto inputs = portsOf(*sink, false);
+        const auto sources = portsOf(id, true);
+        for (const auto from : sources) {
+            const auto& source = ports_.at(from);
+            if (source.midi || source.channel.isEmpty()) continue;
+            for (const auto to : inputs) {
+                const auto& channel = ports_.at(to).channel;
+                const bool mono = source.channel == "MONO" && (channel == "FL" || channel == "FR");
+                if (mono || channel == source.channel) wanted.insert({from, to});
+            }
+        }
+    }
+
     std::erase_if(ownLinks_, [&](const auto& item) { return !wanted.contains(item.first); });
     std::erase_if(retryAt_, [&](const auto& item) { return !wanted.contains(item.first); });
 
@@ -621,16 +658,25 @@ void Graph::reconcileStreams() {
     std::map<uint32_t, int> stripOf;
     for (const auto& device : virtualDevices())
         if (const auto id = device.sink ? findNode(device.name) : std::nullopt) stripOf[*id] = device.index;
-    std::set<uint32_t> linked;
-    for (auto& [id, stream] : streams_) stream->app.strip = -1;
+    std::map<uint32_t, std::set<uint32_t>> byStream;
     for (const auto& [id, link] : links_)
-        if (const auto app = streams_.find(link.outNode); app != streams_.end()) {
-            linked.insert(link.outNode);
-            if (const auto strip = stripOf.find(link.inNode); strip != stripOf.end()) app->second->app.strip = strip->second;
+        if (streams_.contains(link.outNode)) byStream[link.outNode].insert(link.inNode);
+    for (auto& [id, stream] : streams_) {
+        const auto& linked = byStream[id];
+        App& app = stream->app;
+        app.strip = -1;
+        for (const auto node : linked)
+            if (const auto it = stripOf.find(node); it != stripOf.end()) app.strip = it->second;
+        app.target = stream->wanted;
+        if (!app.target) {
+            app.route.clear();
+            continue;
         }
-    // A paused stream may have no links. It still belongs where it was sent.
-    for (auto& [id, stream] : streams_)
-        if (!linked.contains(id)) stream->app.strip = stream->wanted.value_or(-1);
+        const auto state = checkRoute(destination(*app.target), linked, *app.target >= 0, !stream->verify.isActive());
+        app.route = state == RouteCheck::Connected ? "connected" : state == RouteCheck::Unconfirmed ? "unconfirmed" : "moving";
+        // Keep the requested selection visible when paused. The route state is separate.
+        if (linked.empty()) app.strip = *app.target;
+    }
 }
 
 std::vector<App> Graph::apps() const {
@@ -655,47 +701,52 @@ bool Graph::moveApp(uint32_t id, int strip) {
 // Devices go by name. The target then still counts after the mixer was restarted, and the session manager,
 // which only remembers targets given by number, does not bring back a move that nobody asked to remember.
 void Graph::sendTarget(Stream& stream) {
-    if (!metadata_ || !stream.wanted) return;
-    writeTarget(stream, *stream.wanted);
-    checkLinked(stream.app.id, stream.app.client, 1);
+    stream.repair = false;
+    stream.checks = 0;
+    if (!stream.wanted) return;
+    if (metadata_)
+        pw_metadata_set_property(reinterpret_cast<pw_metadata*>(metadata_->proxy), stream.app.id, kTargetKey,
+                                 "Spa:String", targetFor(*stream.wanted).toUtf8().constData());
+    stream.verify.start(kLinkCheckMs);
+    changed();
 }
 
-void Graph::writeTarget(Stream& stream, int strip) {
-    stream.sent = strip;
-    pw_metadata_set_property(reinterpret_cast<pw_metadata*>(metadata_->proxy), stream.app.id, kTargetKey, "Spa:String",
-                             targetFor(strip).toUtf8().constData());
+std::optional<uint32_t> Graph::destination(int strip) const {
+    if (strip >= 0) return findNode(targetFor(strip));
+    return metadata_ ? findNode(metadata_->defaultSink) : std::nullopt;
 }
 
-// Now and then the session manager drops a stream's old link, never makes the new one and still takes the stream
-// for connected, which leaves the app silent. It only looks again when the stream has to go somewhere else, so
-// send it to another strip for a moment.
-void Graph::checkLinked(uint32_t id, uint64_t client, int attempt) {
-    QTimer::singleShot(kLinkCheckMs * attempt, this, [this, id, client, attempt] {
-        const auto find = [this, id, client]() -> Stream* {
-            const auto it = streams_.find(id);
-            return it != streams_.end() && it->second->app.client == client && it->second->wanted && metadata_ ? it->second.get() : nullptr;
-        };
-        Stream* stream = find();
-        if (!stream) return;
-        for (const auto& [linkId, link] : links_)
-            if (link.outNode == id) return;
-        writeTarget(*stream, *stream->wanted == kPhysicalStrips ? kPhysicalStrips + 1 : kPhysicalStrips);
-        QTimer::singleShot(kDetourMs, this, [this, id, client, attempt, find] {
-            Stream* back = find();
-            if (!back) return;
-            writeTarget(*back, *back->wanted);
-            if (attempt < kLinkChecks) checkLinked(id, client, attempt + 1);
-        });
-    });
+std::set<uint32_t> Graph::peers(uint32_t id) const {
+    std::set<uint32_t> result;
+    for (const auto& [key, link] : links_)
+        if (link.outNode == id) result.insert(link.inNode);
+    return result;
+}
+
+void Graph::checkLinked(Stream& stream) {
+    if (!stream.wanted || stopping_) return;
+    const int strip = *stream.wanted;
+    const auto state = checkRoute(destination(strip), peers(stream.app.id), strip >= 0, ++stream.checks >= kLinkChecks);
+    if (state == RouteCheck::Repair && metadata_) stream.repair = true;
+    if (state == RouteCheck::Wait || state == RouteCheck::Repair)
+        stream.verify.start(kLinkCheckMs * (stream.checks + 1));
+    else if (state == RouteCheck::Unconfirmed)
+        stream.repair = false;
+    changed();
 }
 
 void Graph::targetChanged(uint32_t id, const QString& value) {
     const auto it = streams_.find(id);
     if (it == streams_.end() || !it->second->wanted) return;
     Stream& stream = *it->second;
-    if (value == targetFor(*stream.wanted) || value == targetFor(stream.sent)) return;
+    if (value == targetFor(*stream.wanted)) return;
     if (QDateTime::currentMSecsSinceEpoch() - stream.since < kSettleMs) sendTarget(stream);
-    else if (!value.isEmpty()) stream.wanted.reset();  // moved in the desktop's own settings, which is fine
+    else if (!value.isEmpty()) {
+        stream.verify.stop();
+        stream.repair = false;
+        stream.wanted.reset();  // respect later desktop moves
+        changed();
+    }
 }
 
 void Graph::setAppMute(uint32_t id, bool mute) {

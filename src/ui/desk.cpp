@@ -175,6 +175,12 @@ void Desk::setMetersActive(bool active) {
 }
 
 void Desk::handle(const QJsonObject& m) {
+    if (lastAppRequest_ && m["id"].toInt() == lastAppRequest_) {
+        const int id = lastAppRequest_;
+        lastAppRequest_ = 0;
+        const auto error = m["error"].toObject()["code"].toString().replace('_', ' ');
+        emit appReply(id, error, m["skipped"].toInt(), m["streams"].toInt());
+    }
     const QString event = m["event"].toString();
     if (event == "meters") {
         if (!metersActive_) return;  // In-flight frames and older mixers.
@@ -362,13 +368,16 @@ QVariantList Desk::eqCurve(const QString& prefix, int points) const {
     return curve;
 }
 
-void Desk::run(const QString& op, const QVariantMap& with) {
-    if (!greeted_) return;
+int Desk::run(const QString& op, const QVariantMap& with) {
+    if (!greeted_) return 0;
     setProblem({});
     flush();  // what was set before must count
     QJsonObject message = QJsonObject::fromVariantMap(with);
     message["op"] = op;
+    const int id = nextId_;
+    if (op.startsWith("app.")) lastAppRequest_ = id;
     send(message);
+    return id;
 }
 
 void Desk::play(const QString& file) {
