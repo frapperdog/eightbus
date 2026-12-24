@@ -71,6 +71,13 @@ try:
     check(["v2", "spotify"] in [a[1:3] for a in apps()], "and is listed there")
     s.ctl("move", number("Spotify.Song"), "v3")
     check(goes_to("Spotify.Song", V3), "one stream moves by its number")
+    # The session manager now and then leaves a moved stream without links. The mixer has to notice that.
+    song = number("Spotify.Song")
+    for link in [str(o["id"]) for o in s.dump() if o["type"].endswith(":Link") and str(o["info"]["output-node-id"]) == song]:
+        s.run("pw-cli", "destroy", link)
+    wait(lambda: places("Spotify.Song") == set(), "links did not go away")
+    s.ctl("move", song, "v3")
+    check(goes_to("Spotify.Song", V3), "a stream that lost its links gets them back")
     s.ctl("move", "spotify", "default")
     check(goes_to("Spotify.Song", OUT), "default gives it back to the desktop")
     s.ctl("move", "spotify", "v2")

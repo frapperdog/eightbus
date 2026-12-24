@@ -26,6 +26,10 @@ constexpr const char* kMidiPort = "midi_in";
 constexpr int kRetryMs = 2000;
 // The session manager puts a new stream back where it was last time. For this long, our own choice wins.
 constexpr int kSettleMs = 2000;
+// How long after moving a stream to check that it was connected, and how often to ask again.
+constexpr int kLinkCheckMs = 300;
+constexpr int kLinkChecks = 5;
+constexpr int kDetourMs = 150;
 constexpr const char* kTargetKey = "target.object";
 
 struct VirtualDevice {
@@ -100,6 +104,7 @@ struct Graph::Stream {
     spa_hook hook{};
     App app;
     std::optional<int> wanted;   // where we sent it
+    int sent = -1;               // the last target we set, which differs from wanted only while reconnecting it
     bool met = false;
     qint64 since = QDateTime::currentMSecsSinceEpoch();
     std::vector<float> balance;  // per channel, 1 for the loudest. Kept at zero volume too.
@@ -651,15 +656,44 @@ bool Graph::moveApp(uint32_t id, int strip) {
 // which only remembers targets given by number, does not bring back a move that nobody asked to remember.
 void Graph::sendTarget(Stream& stream) {
     if (!metadata_ || !stream.wanted) return;
+    writeTarget(stream, *stream.wanted);
+    checkLinked(stream.app.id, stream.app.client, 1);
+}
+
+void Graph::writeTarget(Stream& stream, int strip) {
+    stream.sent = strip;
     pw_metadata_set_property(reinterpret_cast<pw_metadata*>(metadata_->proxy), stream.app.id, kTargetKey, "Spa:String",
-                             targetFor(*stream.wanted).toUtf8().constData());
+                             targetFor(strip).toUtf8().constData());
+}
+
+// Now and then the session manager drops a stream's old link, never makes the new one and still takes the stream
+// for connected, which leaves the app silent. It only looks again when the stream has to go somewhere else, so
+// send it to another strip for a moment.
+void Graph::checkLinked(uint32_t id, uint64_t client, int attempt) {
+    QTimer::singleShot(kLinkCheckMs * attempt, this, [this, id, client, attempt] {
+        const auto find = [this, id, client]() -> Stream* {
+            const auto it = streams_.find(id);
+            return it != streams_.end() && it->second->app.client == client && it->second->wanted && metadata_ ? it->second.get() : nullptr;
+        };
+        Stream* stream = find();
+        if (!stream) return;
+        for (const auto& [linkId, link] : links_)
+            if (link.outNode == id) return;
+        writeTarget(*stream, *stream->wanted == kPhysicalStrips ? kPhysicalStrips + 1 : kPhysicalStrips);
+        QTimer::singleShot(kDetourMs, this, [this, id, client, attempt, find] {
+            Stream* back = find();
+            if (!back) return;
+            writeTarget(*back, *back->wanted);
+            if (attempt < kLinkChecks) checkLinked(id, client, attempt + 1);
+        });
+    });
 }
 
 void Graph::targetChanged(uint32_t id, const QString& value) {
     const auto it = streams_.find(id);
     if (it == streams_.end() || !it->second->wanted) return;
     Stream& stream = *it->second;
-    if (value == targetFor(*stream.wanted)) return;
+    if (value == targetFor(*stream.wanted) || value == targetFor(stream.sent)) return;
     if (QDateTime::currentMSecsSinceEpoch() - stream.since < kSettleMs) sendTarget(stream);
     else if (!value.isEmpty()) stream.wanted.reset();  // moved in the desktop's own settings, which is fine
 }

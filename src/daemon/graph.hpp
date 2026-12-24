@@ -127,6 +127,8 @@ private:
     void reconcileLinks();
     void reconcileStreams();
     void sendTarget(Stream& stream);
+    void writeTarget(Stream& stream, int strip);
+    void checkLinked(uint32_t id, uint64_t client, int attempt);
     void targetChanged(uint32_t id, const QString& value);
     bool isController(const Port& port) const;
     std::vector<uint32_t> portsOf(uint32_t node, bool output) const;
