@@ -213,6 +213,9 @@ Window {
         AppPanel {
             stripColours: colours.current
             id: appPanel
+            canDrop: layoutPanel.strips.some(i => i >= 5)
+            dropPlace: dropLayer.over < 0 ? "" : Theme.strips[dropLayer.over]
+            objectName: "appPanel"
             visible: window.selected === "" && layoutPanel.apps
             x: surface.width - window.busWidth - window.edge
             y: strips.y
@@ -302,6 +305,18 @@ Window {
                 }
             }
         }
+        // While an app is dragged: the strips it can go to light up, the others step back.
+        DropLayer {
+            id: dropLayer
+            objectName: "dropLayer"
+            anchors.fill: parent
+            z: 1
+            panel: appPanel
+            strips: strips
+            shown: layoutPanel.strips
+            step: window.step
+        }
+        Shortcut { sequence: "Escape"; enabled: appPanel.dragged !== null; onActivated: appPanel.cancelDrag() }
         // Last, so that Tab does not start on the button that stops all sound.
         Item {
             id: header

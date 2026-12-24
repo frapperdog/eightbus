@@ -18,7 +18,8 @@ struct ProcessInfo {
     int parent = 0;
     QString program;  // the file name of the running program
     QStringList arguments;
-    QString cgroup;
+    QString cgroup = {};
+    QString steamGame = {};  // its number, for a game started by Steam
 };
 using ProcessReader = std::function<ProcessInfo(int pid)>;
 ProcessInfo readProcess(int pid);

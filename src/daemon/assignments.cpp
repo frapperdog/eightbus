@@ -47,7 +47,18 @@ bool Assignments::save() const {
 }
 
 std::optional<int> Assignments::home(const App& app) {
-    if (const auto it = saved_.find(app.key); it != saved_.end()) return it->second.strip;
+    if (const auto it = saved_.find(app.key); it != saved_.end()) {
+        // It may have been saved by hand, before it ever ran.
+        Saved& saved = it->second;
+        const bool named = saved.name == app.key && app.name != app.key, drawn = saved.icon.isEmpty() && !app.icon.isEmpty();
+        if (named) saved.name = app.name;
+        if (drawn) saved.icon = app.icon;
+        if (named || drawn) {
+            save();
+            emit changed();
+        }
+        return saved.strip;
+    }
     if (const auto it = visits_.find(app.key); it != visits_.end()) {
         std::erase_if(it->second.clients, [this](uint64_t serial) { return !graph_.hasClient(serial); });
         if (!it->second.clients.empty()) return it->second.strip;

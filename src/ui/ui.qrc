@@ -11,6 +11,14 @@
     <file alias="RouteGrid.qml">qml/RouteGrid.qml</file>
     <file alias="BusControls.qml">qml/BusControls.qml</file>
     <file alias="AppPanel.qml">qml/AppPanel.qml</file>
+    <file alias="AppRow.qml">qml/AppRow.qml</file>
+    <file alias="SavedAppRow.qml">qml/SavedAppRow.qml</file>
+    <file alias="AppGroupHead.qml">qml/AppGroupHead.qml</file>
+    <file alias="Bookmark.qml">qml/Bookmark.qml</file>
+    <file alias="DropLayer.qml">qml/DropLayer.qml</file>
+    <file alias="AppIcon.qml">qml/AppIcon.qml</file>
+    <file alias="PlacePicker.qml">qml/PlacePicker.qml</file>
+    <file alias="ActionItem.qml">qml/ActionItem.qml</file>
     <file alias="SoundPanel.qml">qml/SoundPanel.qml</file>
     <file alias="EqEditor.qml">qml/EqEditor.qml</file>
     <file alias="SettingRow.qml">qml/SettingRow.qml</file>

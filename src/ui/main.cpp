@@ -8,6 +8,7 @@
 #include <QSystemTrayIcon>
 
 #include "ui/desk.hpp"
+#include "ui/icons.hpp"
 
 namespace {
 constexpr auto service = "io.github.frapperdog.Eightbus";
@@ -64,6 +65,7 @@ int main(int argc, char** argv) {
     updateTray();
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider("appicon", new eightbus::AppIcons);
     engine.rootContext()->setContextProperty("desk", &desk);
     engine.setInitialProperties({{"desktop", QVariant::fromValue(&desktop)}});
     engine.load(QUrl("qrc:/eightbus/Main.qml"));

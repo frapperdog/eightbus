@@ -15,6 +15,7 @@
 
 #include "protocol/paths.hpp"
 #include "ui/desk.hpp"
+#include "ui/icons.hpp"
 
 // A second program connected to the mixer, written without any of the window's code.
 class Other {
@@ -68,6 +69,7 @@ private:
 
 private slots:
     void initTestCase() {
+        engine_.addImageProvider("appicon", new eightbus::AppIcons);
         engine_.rootContext()->setContextProperty("desk", &desk_);
         engine_.load(QUrl("qrc:/eightbus/Main.qml"));
         QVERIFY(!engine_.rootObjects().isEmpty());
@@ -109,7 +111,8 @@ private slots:
             QTest::keyClick(window_, Qt::Key_Tab);
         } while (window_->activeFocusItem() != first && seen.size() < 200);
         // Strips: name, sound, fader, mute, solo, and 5 device menus. Buses: sound, mute, fader, and 5 device menus. Grid and seven header controls.
-        QCOMPARE(seen.size(), 8 * 5 + 5 + 8 * 3 + 5 + 1 + 7);
+        // Apps: playing, saved, search, filter and grouping.
+        QCOMPARE(seen.size(), 8 * 5 + 5 + 8 * 3 + 5 + 1 + 7 + 5);
         QVERIFY(seen.contains(item("grid")) && seen.contains(item("power")));
     }
 

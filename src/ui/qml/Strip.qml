@@ -27,17 +27,6 @@ Rectangle {
         width: 214; padding: 5
         margins: 8
         background: Rectangle { radius: 6; color: Theme.panel; border.color: Theme.line }
-        component ActionItem: Controls.MenuItem {
-            id: action
-            height: 30
-            contentItem: Text {
-                text: action.text; textFormat: Text.PlainText
-                font.pixelSize: Theme.body; verticalAlignment: Text.AlignVCenter
-                color: action.enabled ? Theme.ink : Theme.quiet
-                opacity: action.enabled ? 1 : 0.6
-            }
-            background: Rectangle { color: action.highlighted ? Theme.line : "transparent"; radius: 3 }
-        }
         ActionItem { text:qsTr("Copy processing"); onTriggered:desk.copyProcessing(root.strip) }
         ActionItem {
             text:qsTr("Paste processing")

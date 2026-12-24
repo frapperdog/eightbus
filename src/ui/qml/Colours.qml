@@ -9,6 +9,7 @@ FocusScope {
 
     function pair(a, b) { return [a, a, a, a, a, b, b, b] }
     readonly property var presets: [
+        ["#8494a7", "#8494a7", "#8494a7", "#8494a7", "#8494a7", "#50bfae", "#e09a5f", "#9a9ff0"],
         pair("#8494a7", "#50bfae"), pair("#82b1d6", "#82b1d6"),
         pair("#c3b399", "#d88b60"), pair("#626d7c", "#626d7c"), Theme.cables
     ]
@@ -50,15 +51,15 @@ FocusScope {
     Row {
         x: 14; y: 46; spacing: 6
         Repeater {
-            model: [qsTr("Slate + teal"), qsTr("Ice blue"), qsTr("Sand + copper"), qsTr("Graphite"), qsTr("Rainbow"), qsTr("Custom")]
+            model: [qsTr("Default"), qsTr("Teal"), qsTr("Ice blue"), qsTr("Sand + copper"), qsTr("Graphite"), qsTr("Rainbow"), qsTr("Custom")]
             Key {
                 required property int index
                 required property string modelData
                 text: modelData
                 tint: Theme.busInk
-                readonly property var paletteValues: index === 5 ? root.custom : root.presets[index]
+                readonly property var paletteValues: index === 6 ? root.custom : root.presets[index]
                 readonly property int match: root.presets.findIndex(p => p.join() === root.current.join())
-                on: index === (match < 0 ? 5 : match)
+                on: index === (match < 0 ? 6 : match)
                 onToggled: root.apply(paletteValues)
             }
         }

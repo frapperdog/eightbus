@@ -19,6 +19,7 @@
 
 #include "dsp/processors.hpp"
 #include "protocol/paths.hpp"
+#include "ui/icons.hpp"
 
 namespace eightbus {
 namespace {
@@ -48,6 +49,16 @@ QJsonValue defaultValue(const Param& p) {
     if (p.type == ParamType::Switch) return p.def != 0;
     if (p.type == ParamType::Choice) return QString::fromLatin1(p.choices[static_cast<int>(p.def)].data());
     return p.def;
+}
+
+QVariantList withIcons(const QJsonArray& apps) {
+    QVariantList list;
+    for (const auto& item : apps) {
+        QVariantMap app = item.toObject().toVariantMap();
+        app["image"] = appIconSource(app["icon"].toString(), app["app"].toString(), app["name"].toString());
+        list.append(app);
+    }
+    return list;
 }
 
 QString toName(QString key) { return key.replace('.', '_'); }
@@ -134,6 +145,7 @@ void Desk::lostConnection() {
     outputs_.clear();
     inputs_.clear();
     apps_.clear();
+    savedApps_.clear();
     connected_.clear();
     extras_.clear();
     before_.fill(kSilence);
@@ -189,7 +201,8 @@ void Desk::handle(const QJsonObject& m) {
         connected_.insert(m["buses"].toObject().toVariantMap());
         emit devicesChanged();
     } else if (event == "apps") {
-        apps_ = m["apps"].toArray().toVariantList();
+        apps_ = withIcons(m["apps"].toArray());
+        savedApps_ = withIcons(m["saved"].toArray());
         emit appsChanged();
     } else if (event == "extras") {
         extras_ = m["extras"].toObject().toVariantMap();

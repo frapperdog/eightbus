@@ -47,6 +47,13 @@ TEST_CASE("a Windows game is known by its own name") {
     CHECK(identify({{"application.name", "Hades.exe"}, {"application.process.binary", "wine64-preloader"}}, nobody).key == "hades.exe");
 }
 
+TEST_CASE("a game started by Steam gets Steam's icon for it") {
+    const Props props{{"application.name", "Hades"}, {"application.process.binary", "Hades"}, {"application.process.id", "20"}};
+    CHECK(identify(props, [](int) { return ProcessInfo{1, "Hades", {}, {}, "1145360"}; }).icon == "steam_icon_1145360");
+    CHECK(identify(props, [](int) { return ProcessInfo{1, "bash", {}, {}, "1145360"}; }).icon.isEmpty());
+    CHECK(identify(props, [](int) { return ProcessInfo{1, "Hades", {}, {}, "../x"}; }).icon.isEmpty());
+}
+
 TEST_CASE("a stream without any names still gets one") {
     CHECK(identify({{"node.name", "my.stream"}}, nobody).key == "my.stream");
     CHECK(identify({}, nobody).key.isEmpty());

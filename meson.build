@@ -44,7 +44,7 @@ eightbusctl = executable('eightbusctl', 'src/cli/main.cpp',
   include_directories: inc, dependencies: [core, qt_core, qt_net], install: true)
 
 qt_quick = dependency('qt6', modules: ['Core', 'Gui', 'Network', 'Qml', 'Quick'])
-ui_src = [files('src/ui/desk.cpp'),
+ui_src = [files('src/ui/desk.cpp', 'src/ui/icons.cpp'),
   qt6.compile_moc(headers: 'src/ui/desk.hpp', include_directories: inc, dependencies: qt_quick),
   qt6.compile_resources(sources: 'src/ui/ui.qrc')]
 desktop = dependency('qt6', modules: ['Widgets', 'DBus'])
@@ -74,6 +74,9 @@ if catch2.found()
   test('unit', unit, timeout: 180)
 endif
 
+executable('apps-window-test', 'tests/ui/apps_window_test.cpp', ui_src,
+  qt6.compile_moc(sources: 'tests/ui/apps_window_test.cpp', include_directories: inc, dependencies: qt_quick),
+  include_directories: inc, dependencies: [core, qt_quick, dependency('qt6', modules: ['Test'])], build_by_default: false)
 executable('latency-probe', 'tests/integration/latency_probe.cpp', dependencies: pipewire, build_by_default: false)
 executable('tap', 'tests/integration/tap.cpp', dependencies: pipewire, build_by_default: false)
 executable('tonegen', 'tests/integration/tonegen.cpp', dependencies: pipewire, build_by_default: false)

@@ -67,6 +67,8 @@ ProcessInfo readProcess(int pid) {
     for (const QByteArray& argument : read("/cmdline").split('\0'))
         if (!argument.isEmpty()) info.arguments << QString::fromUtf8(argument);
     info.cgroup = QString::fromUtf8(read("/cgroup")).trimmed();
+    for (const QByteArray& variable : read("/environ").split('\0'))
+        if (variable.startsWith("SteamAppId=")) info.steamGame = QString::fromLatin1(variable.mid(11));
     // The program's name is in brackets and may hold anything, so count from the last bracket.
     const QByteArray stat = read("/stat");
     info.parent = stat.mid(stat.lastIndexOf(')') + 2).split(' ').value(1).toInt();
@@ -95,6 +97,10 @@ AppIdentity identify(const QMap<QString, QString>& props, const ProcessReader& p
     result.name = borrowed && !app.isEmpty() ? app.section('.', -1) : shown.isEmpty() ? result.key : shown;
     if (borrowed && !result.name.isEmpty()) result.name[0] = result.name[0].toUpper();
     if (borrowed && result.icon.startsWith("chromium")) result.icon.clear();
+    // Games name no icon of their own, but Steam has one for each.
+    if (const int pid = props["application.process.id"].toInt(); result.icon.isEmpty() && pid > 1 && !binary.isEmpty())
+        if (const ProcessInfo info = process(pid); tidy(info.program) == binary && info.steamGame.toUInt() > 0)
+            result.icon = "steam_icon_" + info.steamGame;
     return result;
 }
 

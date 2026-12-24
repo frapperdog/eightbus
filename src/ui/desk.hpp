@@ -22,7 +22,9 @@ class Desk : public QObject {
     Q_PROPERTY(QVariantList outputs READ outputs NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList inputs READ inputs NOTIFY devicesChanged)
     Q_PROPERTY(QVariantMap connected READ connected NOTIFY devicesChanged)
+    // The streams that play now, each with the app it belongs to, and the apps the mixer remembers.
     Q_PROPERTY(QVariantList apps READ apps NOTIFY appsChanged)
+    Q_PROPERTY(QVariantList savedApps READ savedApps NOTIFY appsChanged)
     // Recorder, player, network, MIDI, hotkeys and scenes, as the mixer reports them.
     Q_PROPERTY(QVariantMap extras READ extras NOTIFY extrasChanged)
     Q_PROPERTY(bool soloActive READ soloActive NOTIFY soloChanged)
@@ -46,6 +48,7 @@ public:
     QVariantList inputs() const { return inputs_; }
     QVariantMap connected() const { return connected_; }
     QVariantList apps() const { return apps_; }
+    QVariantList savedApps() const { return savedApps_; }
     QVariantMap extras() const { return extras_; }
     bool soloActive() const { return solo_; }
     int meterTick() const { return tick_; }
@@ -115,7 +118,7 @@ private:
     QTimer retry_, flush_, restartTimeout_, waitForExit_;
     QQmlPropertyMap values_;
     QJsonObject pending_;
-    QVariantList outputs_, inputs_, apps_;
+    QVariantList outputs_, inputs_, apps_, savedApps_;
     QVariantMap connected_, extras_;
     std::array<double, kInputPorts> before_{}, after_{};
     std::array<double, kOutputPorts> bus_{};

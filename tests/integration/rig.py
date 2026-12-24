@@ -51,6 +51,13 @@ class Session:
         self.log = open(os.path.join(self.dir, "log"), "w")
         self.start_pipewire()
 
+    def use_pretend_screen(self):
+        """Windows draw into memory, on a screen that is large enough for the default size."""
+        path = os.path.join(self.dir, "screen.json")
+        with open(path, "w") as f:
+            json.dump({"screens": [{"name": "test", "x": 0, "y": 0, "width": 1920, "height": 1080, "logicalDpi": 96, "dpr": 1}]}, f)
+        self.env.update(QT_QPA_PLATFORM=f"offscreen:configfile={path}", QT_QUICK_BACKEND="software")
+
     def spawn(self, *cmd, **kw):
         proc = subprocess.Popen(cmd, env=self.env, stdout=kw.pop("stdout", self.log), stderr=self.log, **kw)
         self.procs.append(proc)

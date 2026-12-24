@@ -17,7 +17,7 @@ def check(ok, text):
 
 
 s = Session(QUANTUM)
-s.env.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
+s.use_pretend_screen()
 try:
     s.make_device("test.output", "Audio/Sink", "FL,FR")
     # A file, not a pipe: the mixer it starts would hold a pipe open after the test ends.
@@ -33,7 +33,7 @@ finally:
     s.close()
 
 s = Session(QUANTUM)
-s.env.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
+s.use_pretend_screen()
 try:
     for i in range(1, 6):
         s.make_device(f"test.out{i}", "Audio/Sink", "FL,FR,FC,LFE,RL,RR,SL,SR")
