@@ -145,6 +145,7 @@ RNNoise handles 480-sample frames at 48 kHz. At other graph rates the strip is r
 ```
 
 - A `set` is all or nothing: one bad value rejects the whole request.
+- A `subscribe` request with `"enabled":false` removes the listed topics for that client. The tray uses this to pause meter traffic while keeping mixer settings in sync.
 - Every accepted change goes to all subscribers at once, which is how the UI and CLI stay within 100 ms of each other.
 - A client that falls more than 1 MiB behind is disconnected. It can never hold up the daemon.
 - An unsupported `protocol` gets a clear error listing the supported versions.

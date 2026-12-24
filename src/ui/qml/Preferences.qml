@@ -84,9 +84,10 @@ Window {
                 width: parent.width; visible: prefs.page === 0; spacing: 8
                 Choice { label: qsTr("Open window at login"); option: "login" }
                 Choice { label: qsTr("Start minimised at login"); option: "minimise" }
+                Choice { label: qsTr("Close to system tray"); option: "tray" }
                 Choice { label: qsTr("Confirm before stopping the mixer"); option: "confirmStop" }
-                Note { text: qsTr("Login opens the installed Eightbus window for this user. The background mixer starts independently through its systemd service.") }
-                Note { text: qsTr("Closing the window keeps audio running. Stopping the mixer removes its virtual devices.") }
+                Note { text: qsTr("Click the tray icon or launch Eightbus again to reopen the window. Without a system tray, closing exits the window.") }
+                Note { text: qsTr("Quit Eightbus exits the interface only. Use Stop mixer to stop audio.") }
             }
             Column {
                 width: parent.width; visible: prefs.page === 1; spacing: 12
@@ -136,7 +137,12 @@ Window {
             }
             Column {
                 width: parent.width; visible: prefs.page === 5; spacing: 12
-                Line { label:"Eightbus"; info:Qt.application.version }
+                Row {
+                    spacing: 12
+                    Image { width: 44; height: 44; sourceSize: Qt.size(96,96); source: "qrc:/eightbus/eightbus.svg" }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Eightbus"; font.bold: true; font.pixelSize: 20; color: Theme.ink }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: Qt.application.version; font.pixelSize: 14; color: Theme.quiet }
+                }
                 Line { label:qsTr("Licence"); info:"GPL-3.0-only" }
                 Note { text:desk.systemInfo }
                 Note { text:qsTr("Virtual mixing console for Linux and PipeWire. Copyright © 2026 frapperdog.") }

@@ -18,7 +18,7 @@ jobs:
       contents: write
     steps:
       - name: Install tools
-        run: pacman -Syu --noconfirm git github-cli hicolor-icon-theme catch2 meson pkgconf libpipewire pipewire wireplumber qt6-base qt6-declarative rnnoise
+        run: pacman -Syu --noconfirm git github-cli hicolor-icon-theme catch2 meson pkgconf libpipewire pipewire wireplumber qt6-base qt6-declarative qt6-svg rnnoise
       - uses: actions/checkout@v5
       - name: Check that the tag matches the version
         if: github.ref_type == 'tag'

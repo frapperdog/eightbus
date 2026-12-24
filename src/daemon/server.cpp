@@ -160,15 +160,17 @@ void Server::handle(QLocalSocket* socket, const QByteArray& line) {
         emit stopRequested();
         return;
     } else if (op == "subscribe") {
+        const bool enabled = request["enabled"].toBool(true);
         for (const auto& topic : request["topics"].toArray()) {
-            if (topic == "changes") client.changes = true;
-            else if (topic == "devices") client.devices = true;
-            else if (topic == "apps") client.apps = true;
-            else if (topic == "meters") client.meters = true;
-            else if (topic == "extras") client.extras = true;
+            if (topic == "changes") client.changes = enabled;
+            else if (topic == "devices") client.devices = enabled;
+            else if (topic == "apps") client.apps = enabled;
+            else if (topic == "meters") client.meters = enabled;
+            else if (topic == "extras") client.extras = enabled;
             else return fail({{"code", "unknown_topic"}, {"topic", topic}});
         }
         if (client.meters && !meterTimer_.isActive()) meterTimer_.start();
+        if (request["topics"].toArray() == QJsonArray{"meters"}) return send(socket, reply);
         // The current picture follows the reply, so a client never has to ask twice.
         send(socket, reply);
         if (client.devices) send(socket, devicesEvent());

@@ -16,6 +16,7 @@ class Desk : public QObject {
     Q_OBJECT
     // Every mixer value, with '_' instead of '.' in its name so that QML can bind to it.
     Q_PROPERTY(QQmlPropertyMap* values READ values CONSTANT)
+    Q_PROPERTY(bool restarting READ restarting NOTIFY restartingChanged)
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
     Q_PROPERTY(bool audio READ audio NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList outputs READ outputs NOTIFY devicesChanged)
@@ -38,6 +39,7 @@ public:
     ~Desk() override;
 
     QQmlPropertyMap* values() { return &values_; }
+    void setMetersActive(bool active);
     bool running() const { return greeted_; }
     bool audio() const { return audio_; }
     QVariantList outputs() const { return outputs_; }
@@ -81,8 +83,11 @@ public:
     Q_INVOKABLE void saveBarColours(const QString& slotName, const QStringList& colours);
     Q_INVOKABLE void startMixer();
     Q_INVOKABLE void stopMixer();
+    Q_INVOKABLE void restartMixer();
+    bool restarting() const { return restartTimeout_.isActive(); }
 
 signals:
+    void restartingChanged();
     void runningChanged();
     void devicesChanged();
     void appsChanged();
@@ -107,7 +112,7 @@ private:
     void updateSolo();
 
     QLocalSocket socket_;
-    QTimer retry_, flush_;
+    QTimer retry_, flush_, restartTimeout_, waitForExit_;
     QQmlPropertyMap values_;
     QJsonObject pending_;
     QVariantList outputs_, inputs_, apps_;
@@ -119,6 +124,7 @@ private:
     int sampleRate_ = 0, quantum_ = 0, copied_ = -1;
     double decay_ = 20.0 / 30;
     QString problem_;
+    bool metersActive_ = true;
     bool greeted_ = false, audio_ = false, solo_ = false;
     int self_ = -1, tick_ = 0, nextId_ = 1, helloId_ = 0, getId_ = 0;
 };

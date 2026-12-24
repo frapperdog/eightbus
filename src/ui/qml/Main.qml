@@ -5,6 +5,21 @@ import "."
 
 Window {
     id: window
+    property var desktop: null
+    property bool restoreMaximised: false
+    function presentMixer() {
+        if (!visible || visibility === Window.Minimized) {
+            if (restoreMaximised) showMaximized()
+            else showNormal()
+        }
+        const target = preferences.visible ? preferences : window
+        target.raise()
+        target.requestActivate()
+    }
+    onVisibilityChanged: (visibility) => {
+        if (visibility === Window.Maximized) restoreMaximised = true
+        if (visibility === Window.Windowed) restoreMaximised = false
+    }
     width: 1280
     height: 720
     minimumWidth: 800
@@ -14,7 +29,10 @@ Window {
         height = Math.max(minimumHeight, Math.min(layoutPanel.normalHeight, Screen.desktopAvailableHeight || 720))
         ready = true
         if (Qt.application.arguments.includes("--login") && desk.preferences.minimise)
-            Qt.callLater(() => window.showMinimized())
+            Qt.callLater(() => {
+                if (window.desktop && window.desktop.canHide()) window.hide()
+                else window.showMinimized()
+            })
     }
     property bool ready: false
     Binding { target: Theme; property: "wheelStep"; value: desk.preferences.wheel / 10 }
@@ -28,9 +46,27 @@ Window {
             if (window.selected !== panel) window.openSound(panel, panel === "layout" ? layoutKey : coloursKey)
         }
     }
-    Shortcut { sequence: "Ctrl+,"; onActivated: preferences.show() }
+    function openPreferences() {
+        if (stopDialog.visible) return
+        presentMixer()
+        preferences.show()
+        preferences.requestActivate()
+    }
+    function requestPower(restart) {
+        if (!desk.running || desk.restarting || stopDialog.visible) return
+        if (!restart && !desk.preferences.confirmStop && !(desk.extras.recorder || {}).on) {
+            desk.stopMixer()
+            return
+        }
+        preferences.hide()
+        presentMixer()
+        stopDialog.restart = restart
+        stopDialog.open()
+    }
+    Shortcut { sequence: "Ctrl+,"; onActivated: openPreferences() }
     Controls.Popup {
         id: stopDialog
+        property bool restart: false
         objectName: "stopDialog"
         anchors.centerIn: parent
         width: 390; height: 142; padding: 16
@@ -38,11 +74,12 @@ Window {
         onOpened: keepRunning.forceActiveFocus()
         background: Rectangle { color: Theme.panel; radius: 7; border.color: Theme.line }
         contentItem: Item {
-            Text { text: qsTr("Stop the mixer?"); color: Theme.ink; font.bold: true; font.pixelSize: Theme.title }
+            Text { text: stopDialog.restart ? qsTr("Restart the mixer?") : qsTr("Stop the mixer?"); color: Theme.ink; font.bold: true; font.pixelSize: Theme.title }
             Text {
                 y: 31; width: parent.width; wrapMode: Text.WordWrap
                 color: Theme.quiet; font.pixelSize: Theme.body
                 text: (desk.extras.recorder || {}).on ? qsTr("Recording will stop. Apps using Eightbus will lose their audio devices.")
+                     : stopDialog.restart ? qsTr("Audio will cut out briefly. Some apps may need to reconnect to their Eightbus devices.")
                      : qsTr("Apps using Eightbus will lose their audio devices. Close the window instead to keep mixing.")
             }
             Row {
@@ -50,8 +87,12 @@ Window {
                 Key { id: keepRunning; text: qsTr("Cancel"); onToggled: stopDialog.close() }
                 Key {
                     objectName: "confirmStop"
-                    text: qsTr("Stop mixer"); on: true
-                    onToggled: { stopDialog.close(); desk.stopMixer() }
+                    text: stopDialog.restart ? qsTr("Restart mixer") : qsTr("Stop mixer"); on: true
+                    onToggled: {
+                        stopDialog.close()
+                        if (stopDialog.restart) desk.restartMixer()
+                        else desk.stopMixer()
+                    }
                 }
             }
         }
@@ -69,9 +110,15 @@ Window {
     Timer { id: resized; interval: 400; onTriggered: window.rememberSize() }
     onWidthChanged: if (ready) resized.restart()
     onHeightChanged: if (ready) resized.restart()
-    onClosing: {
+    onClosing: (event) => {
         header.forceActiveFocus()
         rememberSize()
+        if (desktop && desktop.canHide()) {
+            event.accepted = false
+            stopDialog.close()
+            preferences.hide()
+            window.hide()
+        }
     }
     visible: true
     title: "Eightbus"
@@ -261,10 +308,15 @@ Window {
             x: window.edge
             width: parent.width - window.edge * 2
             height: 48
-            Text { anchors.verticalCenter: parent.verticalCenter; text: "Eightbus"; color: Theme.ink; font.pixelSize: Theme.title; font.weight: Font.DemiBold }
+            Image {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 28; height: 28; sourceSize: Qt.size(64,64)
+                source: "qrc:/eightbus/eightbus.svg"
+            }
+            Text { x: 35; anchors.verticalCenter: parent.verticalCenter; text: "Eightbus"; color: Theme.ink; font.pixelSize: Theme.title; font.weight: Font.DemiBold }
             Rectangle {
                 visible: desk.soloActive
-                x: 100
+                x: 128
                 anchors.verticalCenter: parent.verticalCenter
                 width: soloText.implicitWidth + 20; height: 26; radius: 4
                 color: Theme.solo
@@ -363,14 +415,14 @@ Window {
                 }
                 Key {
                     objectName: "power"
-                    text: desk.running ? qsTr("Stop mixer") : qsTr("Start mixer")
+                    enabled: !desk.restarting
+                    text: desk.restarting ? qsTr("Restarting…") : desk.running ? qsTr("Stop mixer") : qsTr("Start mixer")
                     tint: Theme.solo
                     on: !desk.running
                     Accessible.role: Accessible.Button
                     onToggled: {
                         if (!desk.running) desk.startMixer()
-                        else if (desk.preferences.confirmStop) stopDialog.open()
-                        else desk.stopMixer()
+                        else window.requestPower(false)
                     }
                 }
             }

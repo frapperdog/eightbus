@@ -1,5 +1,7 @@
 #include "ui/desk.hpp"
 
+#include <sys/file.h>
+#include <QFile>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
@@ -23,6 +25,7 @@ namespace {
 constexpr double kSilence = -100;
 struct Option { const char* key; int initial; std::initializer_list<int> choices; };
 const Option options[] = {
+    {"tray", 1, {0,1}},
     {"confirmStop", 1, {0,1}}, {"minimise", 0, {0,1}}, {"scale", 100, {80,90,100,110,125,150}},
     {"hold", 1000, {0,500,1000,2000,5000}}, {"decay", 20, {10,20,30,40}},
     {"clip", 0, {0,2,5,10}}, {"wheel", 10, {1,5,10,20,30}}, {"fine", 1, {1,2,5}}
@@ -93,6 +96,21 @@ Desk::Desk(QObject* parent) : QObject(parent) {
     flush_.setSingleShot(true);
     flush_.setInterval(8);
     connect(&flush_, &QTimer::timeout, this, &Desk::flush);
+    restartTimeout_.setSingleShot(true);
+    connect(&restartTimeout_, &QTimer::timeout, this, [this] {
+        waitForExit_.stop();
+        setProblem(tr("Mixer restart timed out. Check the mixer status and try again."));
+        emit restartingChanged();
+    });
+    // The daemon closes its control socket before releasing its process lock.
+    // Wait for the lock instead of racing shutdown or launching a second mixer.
+    connect(&waitForExit_, &QTimer::timeout, this, [this] {
+        QFile lock(runtimeDir() + "/lock");
+        if (!lock.open(QIODevice::ReadOnly) || flock(lock.handle(), LOCK_EX | LOCK_NB) != 0) return;
+        lock.close();
+        waitForExit_.stop();
+        startMixer();
+    });
     retry_.start();
     connectNow();
 }
@@ -105,6 +123,7 @@ void Desk::connectNow() {
 }
 
 void Desk::lostConnection() {
+    if (greeted_ && restarting()) waitForExit_.start(80);
     greeted_ = audio_ = false;
     sampleRate_ = quantum_ = 0;
     emit formatChanged();
@@ -134,9 +153,16 @@ void Desk::send(QJsonObject message) {
     socket_.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
 }
 
+void Desk::setMetersActive(bool active) {
+    if (metersActive_ == active) return;
+    metersActive_ = active;
+    if (greeted_) send({{"op", "subscribe"}, {"topics", QJsonArray{"meters"}}, {"enabled", active}});
+}
+
 void Desk::handle(const QJsonObject& m) {
     const QString event = m["event"].toString();
     if (event == "meters") {
+        if (!metersActive_) return;  // In-flight frames and older mixers.
         const int rate = m["rate"].toInt(), frames = m["frames"].toInt();
         if (sampleRate_ != rate || quantum_ != frames) {
             sampleRate_ = rate;
@@ -172,9 +198,16 @@ void Desk::handle(const QJsonObject& m) {
         }
         self_ = m["client"].toInt();
         greeted_ = true;
+        if (restarting()) {
+            waitForExit_.stop();
+            restartTimeout_.stop();
+            emit restartingChanged();
+        }
         setProblem({});
         // Subscribe first, so no change can slip between the full picture and the updates.
-        send({{"op", "subscribe"}, {"topics", QJsonArray{"changes", "devices", "apps", "meters", "extras"}}});
+        QJsonArray topics{"changes", "devices", "apps", "extras"};
+        if (metersActive_) topics.append("meters");
+        send({{"op", "subscribe"}, {"topics", topics}});
         getId_ = nextId_;
         send({{"op", "get"}});
         emit runningChanged();
@@ -368,7 +401,16 @@ void Desk::startDetached() {
 }
 
 void Desk::stopMixer() {
-    if (greeted_) send({{"op", "stop"}});
+    if (!greeted_) return;
+    flush();
+    send({{"op", "stop"}});
+}
+
+void Desk::restartMixer() {
+    if (!greeted_ || restarting()) return;
+    restartTimeout_.start(12000);
+    emit restartingChanged();
+    stopMixer();
 }
 
 void Desk::setProblem(const QString& text) {

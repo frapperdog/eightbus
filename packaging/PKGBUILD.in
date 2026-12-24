@@ -5,7 +5,7 @@ pkgdesc='Virtual mixing console for PipeWire: route microphones and apps to any 
 arch=('x86_64')
 url='https://github.com/frapperdog/eightbus'
 license=('GPL-3.0-only')
-depends=('gcc-libs' 'glibc' 'hicolor-icon-theme' 'libpipewire' 'pipewire' 'pipewire-session-manager' 'qt6-base' 'qt6-declarative' 'rnnoise>=1:0.2')
+depends=('gcc-libs' 'glibc' 'hicolor-icon-theme' 'libpipewire' 'pipewire' 'pipewire-session-manager' 'qt6-base' 'qt6-declarative' 'qt6-svg' 'rnnoise>=1:0.2')
 optdepends=('xdg-desktop-portal: global hotkeys')
 makedepends=('meson' 'pkgconf')
 checkdepends=('catch2')

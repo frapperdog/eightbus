@@ -2,7 +2,7 @@
 
 ## Build without installing
 
-Needs: `base-devel meson qt6-base qt6-declarative pipewire rnnoise catch2` (`python-numpy` only for the integration tests).
+Needs: `base-devel meson qt6-base qt6-declarative qt6-svg pipewire rnnoise catch2` (`python-numpy` only for the integration tests).
 
 ```
 meson setup build --buildtype=release

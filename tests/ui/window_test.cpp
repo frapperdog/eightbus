@@ -47,6 +47,9 @@ private:
 
 class WindowTest : public QObject {
     Q_OBJECT
+public:
+    Q_INVOKABLE bool canHide() const { return true; }
+private:
     eightbus::Desk desk_;
     QQmlApplicationEngine engine_;
     QQuickWindow* window_ = nullptr;
@@ -71,6 +74,17 @@ private slots:
         window_ = qobject_cast<QQuickWindow*>(engine_.rootObjects().first());
         window_->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(window_));
+    }
+
+    void closeToTrayRestoresTheSameWindow() {
+        window_->setProperty("desktop", QVariant::fromValue(static_cast<QObject*>(this)));
+        const auto size = window_->size();
+        QVERIFY(!window_->close());
+        QVERIFY(!window_->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(window_, "presentMixer"));
+        QTRY_VERIFY(window_->isVisible());
+        QCOMPARE(window_->size(), size);
+        window_->setProperty("desktop", QVariant::fromValue(static_cast<QObject*>(nullptr)));
     }
 
     void startsTheMixerFromTheButton() {
@@ -434,6 +448,17 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(desk_.running() && desk_.audio(), 8000);
         QTRY_COMPARE(value("strip_in1_label").toString(), QString("Guitar"));
         QTRY_COMPARE(value("strip_v3_gain").toDouble(), -55.0);
+    }
+
+    void restartsFromTrayCommand() {
+        QVERIFY(QMetaObject::invokeMethod(window_, "requestPower", Q_ARG(QVariant, QVariant(true))));
+        QTRY_VERIFY(item("confirmStop") && item("confirmStop")->isVisible());
+        QCOMPARE(item("confirmStop")->property("text").toString(), QString("Restart mixer"));
+        QSignalSpy changes(&desk_, &eightbus::Desk::runningChanged);
+        QTest::mouseClick(window_, Qt::LeftButton, {}, centre(item("confirmStop")));
+        QTRY_VERIFY_WITH_TIMEOUT(changes.count() >= 2 && !desk_.restarting() &&
+                                 desk_.running() && desk_.audio(), 15000);
+        QTRY_COMPARE(value("strip_in1_label").toString(), QString("Guitar"));
     }
 };
 

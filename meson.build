@@ -1,4 +1,4 @@
-project('eightbus', 'cpp', version: '0.5.6',
+project('eightbus', 'cpp', version: '0.5.7',
         meson_version: '>= 1.1',
         default_options: ['cpp_std=c++20', 'warning_level=3', 'buildtype=debugoptimized'])
 
@@ -47,8 +47,10 @@ qt_quick = dependency('qt6', modules: ['Core', 'Gui', 'Network', 'Qml', 'Quick']
 ui_src = [files('src/ui/desk.cpp'),
   qt6.compile_moc(headers: 'src/ui/desk.hpp', include_directories: inc, dependencies: qt_quick),
   qt6.compile_resources(sources: 'src/ui/ui.qrc')]
+desktop = dependency('qt6', modules: ['Widgets', 'DBus'])
 eightbus = executable('eightbus', 'src/ui/main.cpp', ui_src,
-  include_directories: inc, dependencies: [core, qt_quick], install: true)
+  qt6.compile_moc(sources: 'src/ui/main.cpp', dependencies: desktop),
+  include_directories: inc, dependencies: [core, qt_quick, desktop], install: true)
 executable('shot', 'tests/ui/shot.cpp', ui_src,
   include_directories: inc, dependencies: [core, qt_quick], build_by_default: false)
 

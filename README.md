@@ -16,7 +16,7 @@ A virtual mixing console for Linux, built on PipeWire. Send any microphone or ap
 - **Record and play.** Record any bus to a WAV file, and play WAV files into a virtual strip.
 - **Network audio.** Send and receive up to eight VBAN streams each way, for example to a second computer.
 - **MIDI controllers and global hotkeys.** Teach a knob or button to move a fader, mute or solo, and mute, solo, route or change scenes with keys that work in every app.
-- **Always there.** The mixer starts when you log in and runs in the background. Closing the window never stops the sound.
+- **Always there.** The mixer starts when you log in and runs in the background. Closing the window keeps audio running. On desktops with a system tray, click the Eightbus icon or launch Eightbus again to restore the same window. Right-click the icon to show or hide the window, open settings, or start, stop or restart the mixer. **Restart mixer** briefly interrupts audio and ends active recordings. **Quit Eightbus** exits the interface and leaves the mixer running. Turn off **Settings → General → Close to system tray** to exit the interface on close.
 - **No added delay.** In tests, the mixer, EQ and limiters add 0 samples on top of PipeWire's own buffer. Only two processors need time, and only on the strip that uses them: noise removal takes 30 ms and pitch 21.5 ms.
 
 ## Install on Arch Linux
