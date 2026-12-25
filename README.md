@@ -102,6 +102,8 @@ Open **Settings → Diagnostics** to see the sample rate, buffer size and time r
 
 **Mixer CPU** is the daemon’s CPU time as a percentage of one core. **Mixer xruns** counts the times since the daemon started that the mixer missed an audio cycle or finished one too late. A longer interruption counts once, so `pw-top` can show a higher number. A dash means the reading is unavailable.
 
+**Requested buffer** is the size that Eightbus asks PipeWire for, in frames at 48 kHz. A smaller buffer shortens the delay and raises the risk of dropouts. The choice takes effect at once, may click while you change it, and is kept. PipeWire settles on one size for everything that plays, so **Buffer size** can differ. In a terminal, use `eightbusctl buffer 128`.
+
 ## Shape the sound
 
 The **Sound** button on a strip opens its noise removal, gate, pitch, compressor, EQ and output settings. Click a bus name, such as **A1**, for its own.

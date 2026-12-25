@@ -6,8 +6,8 @@ Window {
     id: prefs
     objectName: "preferences"
     title: qsTr("Eightbus settings")
-    width: 694; height: 422
-    minimumWidth: 678; minimumHeight: 406
+    width: 694; height: 462
+    minimumWidth: 678; minimumHeight: 446
     color: Theme.ground
     flags: Qt.Dialog
     modality: Qt.WindowModal
@@ -166,9 +166,33 @@ Window {
                         }
                     }
                 }
-                Note { y: 238; text: diagnostics.stats.profileSaveFailed
+                Line {
+                    id: bufferLine
+                    readonly property var buffer: diagnostics.stats.buffer || ({})
+                    y: 232; label: qsTr("Requested buffer")
+                    Row {
+                        spacing: 4
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        Repeater {
+                            model: [64, 128, 256, 512, 1024, 2048]
+                            Key {
+                                required property int modelData
+                                objectName: "buffer" + modelData
+                                text: String(modelData); name: bufferLine.label + " " + text
+                                tint: Theme.busInk
+                                enabled: desk.running && bufferLine.buffer.requested !== undefined && !bufferLine.buffer.fixed
+                                opacity: enabled || on ? 1 : 0.45
+                                on: desk.running && bufferLine.buffer.requested === modelData
+                                onToggled: desk.run("buffer", { frames: modelData })
+                            }
+                        }
+                    }
+                }
+                Note { y: 280; text: diagnostics.stats.profileSaveFailed
                     ? qsTr("App levels could not be saved. Eightbus will retry every five seconds.")
-                    : qsTr("CPU is measured against one core. Xruns count interruptions in the mixer since it started. One buffer excludes device and round-trip delays.") }
+                    : bufferLine.buffer.fixed ? qsTr("EIGHTBUS_QUANTUM sets the buffer size. Remove it from the mixer's environment to choose here.")
+                    : desk.running && diagnostics.stats.cpu !== undefined && bufferLine.buffer.requested === undefined ? qsTr("Restart the mixer to finish the update and choose a buffer size.")
+                    : qsTr("Smaller buffers are quicker but risk dropouts. Another app can change the size in use. CPU is measured against one core. Xruns count interruptions since the mixer started.") }
             }
             Column {
                 width: parent.width; visible: prefs.page === 4; spacing: 10

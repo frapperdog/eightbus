@@ -69,6 +69,9 @@ public:
     void bindStrip(int strip, const QString& nodeName);
     void bindBus(int bus, const QString& nodeName);
 
+    // The buffer size to ask PipeWire for, in frames at 48 kHz. Takes effect at once, also while playing.
+    void requestBuffer(int frames);
+
     int sampleRate() const { return engine_.rate(); }
     int xruns() const { return xruns_.load(std::memory_order_relaxed); }
     void monitorApps(bool enabled);
@@ -152,6 +155,7 @@ private:
     void roundtrip();
 
     bool meterApps_ = false;
+    std::string latency_ = "256/48000";
     std::atomic<int> xruns_{0};
     CycleWatch watch_;  // audio thread only
     Engine& engine_;

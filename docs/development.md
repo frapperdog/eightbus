@@ -18,7 +18,7 @@ If the daemon is killed hard, its devices stay so that apps do not jump to your 
 
 ## Buffer requests
 
-The mixer requests 256 frames at 48 kHz by default. Set `EIGHTBUS_QUANTUM` in the daemon environment to 64, 128, 256, 512, 1024 or 2048 before startup. For example, run `env EIGHTBUS_QUANTUM=128 build/eightbusd` when no other Eightbus daemon is running. Remove the variable to restore the default. The request expresses a duration at a 48 kHz reference rate. PipeWire negotiates the actual graph size. Check the result in **Settings → Diagnostics**. Smaller buffers can increase the risk of dropouts.
+The mixer requests 256 frames at 48 kHz by default. Choose another size in **Settings → Diagnostics** or with `eightbusctl buffer`, which keep it in `$XDG_STATE_HOME/eightbus/settings.json`. For tests, set `EIGHTBUS_QUANTUM` in the daemon environment to 64, 128, 256, 512, 1024 or 2048 before startup, for example `env EIGHTBUS_QUANTUM=128 build/eightbusd` when no other Eightbus daemon is running. It wins over the saved choice, which then cannot be changed. The request expresses a duration at a 48 kHz reference rate. PipeWire negotiates the actual graph size.
 
 ## Build the Arch package
 
@@ -51,7 +51,7 @@ python3 tests/integration/window.py        # the window, without showing it
 python3 tests/integration/apps.py          # moving and remembering apps, about 90 seconds
 python3 tests/integration/app_profiles.py # remembered levels, peak taps and diagnostics
 python3 tests/integration/apps_window.py   # the Apps panel, without showing it
-python3 tests/integration/diagnostics.py  # the dropout counter
+python3 tests/integration/diagnostics.py  # the dropout counter and the buffer size
 python3 tests/integration/latency.py
 python3 tests/integration/extras.py        # scenes, recorder, network, MIDI and hotkeys
 python3 tests/integration/soak.py 600 256  # 10 minutes: dropouts at a 256-frame buffer

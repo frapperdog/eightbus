@@ -21,7 +21,6 @@
 
 #include "daemon/identity.hpp"
 #include "engine/rt_guard.hpp"
-#include "protocol/quantum.hpp"
 
 namespace eightbus {
 namespace {
@@ -402,7 +401,7 @@ void Graph::createEngineNode() {
     filter_ = pw_filter_new(core_, "eightbus.engine",
                             pw_properties_new(PW_KEY_NODE_NAME, "eightbus.engine", PW_KEY_NODE_DESCRIPTION, "Eightbus engine",
                                               PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Filter",
-                                              PW_KEY_MEDIA_ROLE, "DSP", PW_KEY_NODE_LATENCY, eightbus::requestedLatency(),
+                                              PW_KEY_MEDIA_ROLE, "DSP", PW_KEY_NODE_LATENCY, latency_.c_str(),
                                               PW_KEY_NODE_ALWAYS_PROCESS, "true", PW_KEY_NODE_AUTOCONNECT, "false", nullptr));
     pw_filter_add_listener(filter_, &hook, &events, this);
 
@@ -421,6 +420,14 @@ void Graph::createEngineNode() {
                                    pw_properties_new(PW_KEY_FORMAT_DSP, "8 bit raw midi", PW_KEY_PORT_NAME, kMidiPort, nullptr), nullptr, 0);
 
     if (pw_filter_connect(filter_, PW_FILTER_FLAG_RT_PROCESS, nullptr, 0) < 0) qWarning() << "could not start the engine node";
+}
+
+void Graph::requestBuffer(int frames) {
+    latency_ = std::to_string(frames) + "/48000";
+    if (!filter_) return;
+    const spa_dict_item item{PW_KEY_NODE_LATENCY, latency_.c_str()};
+    const spa_dict update{0, 1, &item};
+    pw_filter_update_properties(filter_, nullptr, &update);
 }
 
 void Graph::onProcess(void* data, spa_io_position* position) {

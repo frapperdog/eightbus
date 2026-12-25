@@ -4,11 +4,13 @@
 #include <unistd.h>
 
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QSocketNotifier>
 #include <csignal>
 #include <cstdio>
 
 #include "daemon/assignments.hpp"
+#include "daemon/buffer.hpp"
 #include "daemon/console.hpp"
 #include "daemon/extras.hpp"
 #include "daemon/graph.hpp"
@@ -58,7 +60,9 @@ int main(int argc, char** argv) {
     eightbus::Console console(engine, graph, eightbus::statePath(), eightbus::scenesPath());
     eightbus::Extras extras(engine, graph, console);
     eightbus::Assignments assignments(graph, eightbus::assignmentsPath());
-    eightbus::Server server(console, graph, extras, assignments, engine.meters());
+    eightbus::BufferRequest buffer(QFileInfo(eightbus::statePath()).absolutePath() + "/settings.json", qgetenv("EIGHTBUS_QUANTUM"));
+    graph.requestBuffer(buffer.frames());
+    eightbus::Server server(console, graph, extras, assignments, buffer, engine.meters());
     if (!server.listen(eightbus::socketPath())) {
         fprintf(stderr, "eightbusd: cannot open the control socket: %s\n", qPrintable(server.errorString()));
         return 1;

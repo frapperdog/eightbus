@@ -14,8 +14,8 @@ constexpr qint64 kMaxBacklog = 1024 * 1024;
 QJsonObject extrasEvent(const QJsonObject& now) { return {{"event", "extras"}, {"extras", now}}; }
 }  // namespace
 
-Server::Server(Console& console, Graph& graph, Extras& extras, Assignments& assignments, Meters& meters)
-    : console_(console), graph_(graph), extras_(extras), assignments_(assignments), meters_(meters) {
+Server::Server(Console& console, Graph& graph, Extras& extras, Assignments& assignments, BufferRequest& buffer, Meters& meters)
+    : console_(console), graph_(graph), extras_(extras), assignments_(assignments), buffer_(buffer), meters_(meters) {
     server_.setSocketOptions(QLocalServer::UserAccessOption);
     connect(&server_, &QLocalServer::newConnection, this, &Server::accept);
     connect(&console_, &Console::valuesChanged, this, [this](int revision, int origin, const QJsonObject& values) {
@@ -74,7 +74,7 @@ void Server::sendMeters() {
         lastCpu_ = current;
         cpuClock_.start();
         stats = QJsonObject{{"cpu", percent}, {"added", console_.status()["added_ms"]},
-                            {"profileSaveFailed", assignments_.saveFailed()}};
+                            {"profileSaveFailed", assignments_.saveFailed()}, {"buffer", buffer_.json()}};
         stats["xruns"] = graph_.xruns();
     }
     const auto decibels = [](auto& peaks) {
@@ -166,6 +166,15 @@ void Server::handle(QLocalSocket* socket, const QByteArray& line) {
         reply["rev"] = console_.revision();
     } else if (op == "status") {
         reply["status"] = console_.status();
+    } else if (op == "buffer") {
+        // Without a size it only tells what is asked for.
+        if (request.contains("frames")) {
+            if (const char* wrong = buffer_.set(request["frames"].toInt()))
+                return fail({{"code", wrong}, {"key", "buffer"}, {"choices", QJsonArray{64, 128, 256, 512, 1024, 2048}}});
+            graph_.requestBuffer(buffer_.frames());
+        }
+        reply["buffer"] = buffer_.json();
+        reply["frames"] = graph_.quantum();
     } else if (op == "devices") {
         reply["devices"] = deviceList();
     } else if (op == "apps") {

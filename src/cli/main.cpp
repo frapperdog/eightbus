@@ -32,6 +32,7 @@ const char* const kUsage =
     "  level <app> mute on|off                 the same for mute\n"
     "  remembered                              list remembered apps\n"
     "  status [--json]                         show connections and changed values\n"
+    "  buffer [64|128|256|512|1024|2048]       show or set the buffer size to ask PipeWire for\n"
     "  toggle <key>                            switch something on or off\n"
     "  scenes                                  list saved scenes\n"
     "  scene save|load|delete <name>           keep the whole mix under a name\n"
@@ -211,6 +212,12 @@ int main(int argc, char** argv) {
             const QJsonObject a = item.toObject();
             printf("%s  %s  %s%s\n", qPrintable(a["app"].toString()), qPrintable(a["strip"].toString()), qPrintable(a["name"].toString()), a["running"].toBool() ? "  playing" : "");
         }
+    } else if (command == "buffer" && count <= 1) {
+        QJsonObject message{{"op", "buffer"}};
+        if (count) message["frames"] = parseValue(args[1]);
+        const QJsonObject reply = Connection().request(message), buffer = reply["buffer"].toObject();
+        printf("asking for %d frames%s\n", buffer["requested"].toInt(), buffer["fixed"].toBool() ? ", set by EIGHTBUS_QUANTUM" : "");
+        if (!count) printf("PipeWire uses %d\n", reply["frames"].toInt());
     } else if (command == "toggle" && count == 1) {
         Connection().request({{"op", "toggle"}, {"key", args[1]}});
     } else if (command == "scenes" && count == 0) {

@@ -17,6 +17,7 @@ constexpr const char* nodeLatency(std::string_view value) {
     return nullptr;
 }
 
+// For the test programs. The mixer itself uses daemon/buffer.hpp.
 inline const char* requestedLatency() {
     const char* value = std::getenv("EIGHTBUS_QUANTUM");
     if (const auto* latency = nodeLatency(value ? value : "")) return latency;

@@ -67,3 +67,4 @@ Why the mixer behaves the way it does.
 | D62 | A move that is not remembered lasts until the app is closed, also when it pauses or starts another song. | Many players open a new stream for every song. Falling back to the default output each time would look broken. |
 | D63 | An app shows the icon of its menu entry. When the computer has none for it, a plain outline is shown. | A made-up icon could be taken for another app. |
 | D64 | The virtual strips have three different default colours. | An app's colour then tells where it plays. Colours chosen by the user stay. |
+| D65 | The buffer size is saved apart from the mix, and a scene does not change it. | It depends on the computer, not on the mix. |

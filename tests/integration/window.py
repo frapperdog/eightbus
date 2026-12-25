@@ -18,6 +18,7 @@ def check(ok, text):
 
 s = Session(QUANTUM)
 s.use_pretend_screen()
+del s.env["EIGHTBUS_QUANTUM"]  # the test chooses the size in the settings
 try:
     s.make_device("test.output", "Audio/Sink", "FL,FR")
     # A file, not a pipe: the mixer it starts would hold a pipe open after the test ends.

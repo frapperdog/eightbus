@@ -224,6 +224,10 @@ void Desk::handle(const QJsonObject& m) {
         const auto error = m["error"].toObject()["code"].toString().replace('_', ' ');
         emit appReply(id, error, m["skipped"].toInt(), m["streams"].toInt());
     }
+    if (m.contains("buffer")) {  // the answer to a new buffer size, which need not wait for the next reading
+        diagnostics_["buffer"] = m["buffer"].toObject().toVariantMap();
+        emit diagnosticsChanged();
+    }
     const QString event = m["event"].toString();
     if (event == "meters") {
         if (!metersActive_) return;  // In-flight frames and older mixers.

@@ -130,6 +130,27 @@ private slots:
         QTRY_VERIFY(desk_.meterTick() > paused);
     }
 
+    void choosesTheBufferSize() {
+        QVERIFY(QMetaObject::invokeMethod(window_, "openPreferences"));
+        auto* settings = window_->findChild<QQuickWindow*>("preferences");
+        QVERIFY(settings);
+        settings->setProperty("page", 3);
+        const auto choose = [&](int frames) {
+            auto* key = find(settings->contentItem(), "buffer" + QString::number(frames));
+            QTRY_VERIFY(key && key->isEnabled());
+            QTest::mouseClick(settings, Qt::LeftButton, {}, centre(key));
+            QTRY_VERIFY(key->property("on").toBool());
+            QCOMPARE(other_->ask({{"op", "buffer"}})["buffer"].toObject()["requested"].toInt(), frames);
+        };
+        QTRY_VERIFY(settings->isVisible());
+        choose(128);
+        if (qEnvironmentVariableIsSet("EIGHTBUS_SHOT")) settings->grabWindow().save(qEnvironmentVariable("EIGHTBUS_SHOT"));
+        choose(256);
+        settings->close();
+        window_->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window_));
+    }
+
     void everythingIsReachableByTabAndOnScreen() {
         QCOMPARE(window_->size(), QSize(1280, 720));
         QSet<QQuickItem*> seen;

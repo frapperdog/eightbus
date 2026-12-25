@@ -10,6 +10,7 @@
 #include <map>
 
 #include "daemon/assignments.hpp"
+#include "daemon/buffer.hpp"
 #include "daemon/console.hpp"
 #include "daemon/extras.hpp"
 
@@ -20,7 +21,7 @@ inline constexpr int kProtocol = 1;
 class Server : public QObject {
     Q_OBJECT
 public:
-    Server(Console& console, Graph& graph, Extras& extras, Assignments& assignments, Meters& meters);
+    Server(Console& console, Graph& graph, Extras& extras, Assignments& assignments, BufferRequest& buffer, Meters& meters);
     ~Server() override;
     bool listen(const QString& path);
     QString errorString() const { return server_.errorString(); }
@@ -53,6 +54,7 @@ private:
     Graph& graph_;
     Extras& extras_;
     Assignments& assignments_;
+    BufferRequest& buffer_;
     Meters& meters_;
     void syncTaps();
     QElapsedTimer cpuClock_;
