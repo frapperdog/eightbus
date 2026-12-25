@@ -35,7 +35,7 @@ Pushing a tag such as `v0.5.0` makes GitHub build the same package on a clean Ar
 
 ## Tests
 
-Run `bash tests/integration/audit.sh` from the checkout to build in a temporary directory, check the control protocol, app profiles, routing and window behavior, then run two minutes of mic processing at 128 frames and ten minutes of heavy processing at 256 frames. The runner logs to your home directory. The soak tests pin only their private graph and fail if pw-top does not confirm the requested quantum at 48 kHz.
+Run `bash tests/integration/audit.sh` from the checkout to build in a temporary directory, check the control protocol, app profiles, diagnostics, routing, both window tests, and the recorder, network, MIDI and hotkeys, then run two minutes of mic processing at 128 frames and ten minutes of heavy processing at 256 frames. The runner logs to your home directory. The soak tests pin only their private graph and fail if pw-top does not confirm the requested quantum at 48 kHz.
 
 `meson test -C build` runs the unit suite when Catch2 is available and the offscreen routing tests when Meson finds Qt 6’s QML test runner. The private PipeWire tests below require a session that can create local sockets. The app recovery test monitors `target.object` during forced link loss to catch even a brief move to an unrelated strip.
 

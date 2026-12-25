@@ -15,7 +15,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 export EIGHTBUS_BUILD="$scratch/build" PYTHONUNBUFFERED=1
 unset PW_PREFIX PYTHONOPTIMIZE
 meson setup "$EIGHTBUS_BUILD" --buildtype=release
-ninja -C "$EIGHTBUS_BUILD" -j4 eightbusd eightbusctl eightbus window-test tap tonegen
+ninja -C "$EIGHTBUS_BUILD" -j4 eightbusd eightbusctl eightbus window-test apps-window-test midi-source fake-portal tap tonegen
 "$EIGHTBUS_BUILD/eightbusd" --version
 failed=0
 check_test() {
@@ -27,8 +27,12 @@ check_test() {
 }
 check_test protocol.py
 check_test app_profiles.py
+check_test diagnostics.py
+check_test routing.py
 check_test apps.py
 check_test window.py
+check_test apps_window.py
+check_test extras.py
 check_test soak.py 120 128 mic
 check_test soak.py 600 256 busy
 echo "Test exit status $failed"
