@@ -28,6 +28,8 @@ const char* const kUsage =
     "  move <app|number> v1|v2|v3|default      play an app, or one stream of it, into a strip\n"
     "  remember <app> [v1|v2|v3|default]       do so whenever it starts, by default where it plays now\n"
     "  forget <app>                            stop doing so\n"
+    "  level <app> volume <0-100>              set the volume of an app, also when it is remembered\n"
+    "  level <app> mute on|off                 the same for mute\n"
     "  remembered                              list remembered apps\n"
     "  status [--json]                         show connections and changed values\n"
     "  toggle <key>                            switch something on or off\n"
@@ -202,6 +204,8 @@ int main(int argc, char** argv) {
         Connection().request({{"op", "app.remember"}, {"app", args[1]}, {"strip", count == 2 ? args[2] : QString()}});
     } else if (command == "forget" && count == 1) {
         Connection().request({{"op", "app.forget"}, {"app", args[1]}});
+    } else if (command == "level" && count == 3 && (args[2] == "volume" || args[2] == "mute")) {
+        Connection().request({{"op", "app.set"}, {"app", args[1]}, {"levels", QJsonObject{{args[2], parseValue(args[3])}}}});
     } else if (command == "remembered" && count == 0) {
         for (const auto& item : Connection().request({{"op", "apps"}})["saved"].toArray()) {
             const QJsonObject a = item.toObject();

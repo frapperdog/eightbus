@@ -72,7 +72,7 @@ The **Apps** panel lists every app that plays sound, with its own icon and the c
 Right-click an app in **Playing** and choose **App preferences…**. You can also right-click a bookmarked app in **Saved** when it is offline.
 
 - Set a display name or enter an installed theme icon name such as `audio-headphones`. Clear either field to return to automatic detection.
-- Turn on **Remember volume** or **Remember mute** to restore that setting when a new stream appears. The app row updates the saved level. Individual stream controls only affect the current stream.
+- Turn on **Remember volume** or **Remember mute** to restore that setting when a new stream appears. The app row updates the saved level. `eightbusctl level` does the same. Individual stream controls, `eightbusctl set app.<id>.volume` and the desktop’s own sound settings only affect the current stream.
 - **Reset** followed by **Save** clears the app preferences. The routing bookmark stays independent.
 
 These preferences are off by default. They apply after Eightbus identifies each stream. For privacy, use the routing matrix to exclude private apps from recordings and broadcasts.
@@ -146,6 +146,7 @@ eightbusctl route v1 A1 on              # apps playing to "Eightbus V1" now reac
 eightbusctl apps                        # stream IDs, destinations and routing status
 eightbusctl move spotify v2             # and: move spotify default
 eightbusctl remember spotify v2         # whenever it starts. And: forget spotify, remembered
+eightbusctl level spotify volume 60     # the whole app, and its remembered volume if you use that
 eightbusctl set strip.v1.gain -6
 eightbusctl set strip.in1.gate.on on strip.in1.gate.threshold -45
 eightbusctl set strip.in1.denoise.on on

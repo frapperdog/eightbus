@@ -175,6 +175,9 @@ void Server::handle(QLocalSocket* socket, const QByteArray& line) {
         if (!request["profile"].isObject() ||
             !assignments_.setProfile(request["app"].toString(), request["profile"].toObject()))
             return fail({{"code", "cannot_save_profile"}});
+    } else if (op == "app.set") {
+        const QJsonObject error = assignments_.setLevels(request["app"].toString(), request["levels"].toObject());
+        if (!error.isEmpty()) return fail(error);
     } else if (op == "app.level") {
         if (!assignments_.adjust(request["app"].toString(), request["field"].toString(), request["value"]))
             return fail({{"code", "unknown_profile_level"}});

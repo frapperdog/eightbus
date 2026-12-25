@@ -14,7 +14,7 @@ def play():
 s = Session()
 try:
     s.make_device("test.speakers", "Audio/Sink", "FL,FR")
-    tone(s.dir + "/tone.wav", [500, 1000], 45, 0.1)
+    tone(s.dir + "/tone.wav", [500, 1000], 60, 0.1)
     s.start_daemon()
     c = Client(s)
     profile = dict(label="Voice chat", icon="audio-headphones", volume=55, mute=True)
@@ -69,6 +69,27 @@ try:
     m.close()
     wait(lambda: not any(n and n.startswith("eightbus.peak.") for n in s.nodes()), "passive meter teardown")
     assert c.app()["route"] == "connected"
+    # One command for the whole app: what plays now and what is remembered.
+    s.ctl("level", "player", "volume", "40")
+    s.ctl("level", "player", "mute", "on")
+    wait(lambda: abs(c.app()["volume"] - 40) < 0.5 and c.app()["mute"], "the app's new levels")
+    assert c.app()["profile"]["volume"] == 40 and c.app()["profile"]["mute"] is True
+    s.ctl("set", f'app.{c.app()["id"]}.volume', "70")
+    wait(lambda: abs(c.app()["volume"] - 70) < 0.5, "the stream's own volume")
+    assert c.app()["profile"]["volume"] == 40, "a single stream changed what is remembered"
+    for wrong in (("nobody", "volume", "40"), ("player", "volume", "101"), ("player", "mute", "3")):
+        try:
+            s.ctl("level", *wrong)
+        except RuntimeError:
+            continue
+        raise AssertionError(f"accepted {wrong}")
+    second = play()
+    wait(lambda: len([a for a in c.request("apps")["apps"] if a["app"] == "player" and abs(a["volume"] - 40) < 0.5]) == 1, "a second stream at the remembered level")
+    s.ctl("level", "player", "volume", "35")
+    wait(lambda: sorted(round(a["volume"]) for a in c.request("apps")["apps"] if a["app"] == "player") == [20, 35], "both streams in proportion")
+    second.terminate()
+    second.wait(5)
+    print("ok   eightbusctl level changes the app and what is remembered")
     c.request("app.profile", app="player", profile={})
     assert not c.app()["profile"]
     c.close()

@@ -22,6 +22,9 @@ public:
     QJsonObject profile(const QString& key) const { return profiles_.get(key); }
     bool setProfile(const QString& key, const QJsonObject& p);
     bool adjust(const QString& key, const QString& field, QJsonValue value);
+    // Sets an app's volume or mute, or both: on all its streams, and as the levels it starts with
+    // if those are remembered. Needs the app to play or to have the level remembered.
+    QJsonObject setLevels(const QString& key, const QJsonObject& levels);
 
     // All of these return an empty object on success, otherwise the error.
     // Moves one stream.

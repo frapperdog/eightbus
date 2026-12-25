@@ -2,6 +2,7 @@
 
 #include <QDebug>
 #include <QFileInfo>
+#include <algorithm>
 
 #include "daemon/state.hpp"
 
@@ -56,6 +57,28 @@ bool Assignments::adjust(const QString& key, const QString& field, QJsonValue va
     if (!profiles_.adjust(key, field, value)) return false;
     if (!saveFailed_) saveLevels_.start(300);
     return true;
+}
+
+QJsonObject Assignments::setLevels(const QString& key, const QJsonObject& levels) {
+    if (levels.isEmpty()) return problem("wrong_type", key);
+    for (auto it = levels.begin(); it != levels.end(); ++it)
+        if ((it.key() != "volume" && it.key() != "mute") || !Profiles::valid({{it.key(), it.value()}})) return problem("wrong_type", it.key());
+    std::vector<App> streams;
+    for (const App& app : graph_.apps())
+        if (app.key == key) streams.push_back(app);
+    const QJsonObject saved = profile(key);
+    const QStringList fields = levels.keys();
+    const bool remembered = std::any_of(fields.begin(), fields.end(), [&](const QString& field) { return saved.contains(field); });
+    if (key.isEmpty() || (streams.empty() && !remembered)) return problem("unknown_app", key);
+    double loudest = 0;
+    for (const App& app : streams) loudest = std::max(loudest, app.volume);
+    for (const App& app : streams) {
+        // Streams keep their proportions, as with the slider in the window.
+        if (levels.contains("volume")) graph_.setAppVolume(app.id, levels["volume"].toDouble() / 100 * (loudest > 0 ? app.volume / loudest : 1));
+        if (levels.contains("mute")) graph_.setAppMute(app.id, levels["mute"].toBool());
+    }
+    for (auto it = levels.begin(); it != levels.end(); ++it) adjust(key, it.key(), it.value());
+    return {};
 }
 
 void Assignments::load() {
