@@ -206,11 +206,13 @@ private slots:
     }
 
     void rightClickMenu() {
+        QTest::qWait(60);  // the rows that the last test filtered need a moment to be replaced
         click(find(row("Zither"), "grip"), Qt::RightButton);
         auto* menu = panel_->findChild<QObject*>("appMenu");
         QVERIFY(menu);
         QTRY_VERIFY(menu->property("opened").toBool());
         QCOMPARE(menu->property("row").toMap()["name"].toString(), QString("Zither"));
+        QTest::qWait(60);  // its lines get their places when the next picture is drawn
         auto* content = menu->property("contentItem").value<QQuickItem*>();
         QTest::mouseClick(window_, Qt::LeftButton, {}, content->mapToScene(QPointF(40, 15)).toPoint());
         QTRY_COMPARE(place("Concert"), QString("v1"));

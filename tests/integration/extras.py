@@ -55,7 +55,11 @@ def read_wav(path):
 
 try:
     bus_address = "unix:path=" + s.dir + "/bus"
-    s.spawn("dbus-daemon", "--session", "--nofork", "--address=" + bus_address)
+    # Without service folders, so that the desktop's own shortcut service is not started in here.
+    with open(s.dir + "/bus.conf", "w") as f:
+        f.write(f'<busconfig><type>session</type><listen>{bus_address}</listen><policy context="default">'
+                '<allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>')
+    s.spawn("dbus-daemon", "--nofork", "--config-file=" + s.dir + "/bus.conf")
     wait(lambda: os.path.exists(s.dir + "/bus"), "the message bus")
     s.env["DBUS_SESSION_BUS_ADDRESS"] = bus_address
     s.start_daemon()
