@@ -58,7 +58,7 @@ executable('shot', 'tests/ui/shot.cpp', ui_src,
 
 executable('window-test', 'tests/ui/window_test.cpp', ui_src,
   qt6.compile_moc(sources: 'tests/ui/window_test.cpp', include_directories: inc, dependencies: qt_quick),
-  include_directories: inc, dependencies: [core, qt_quick, dependency('qt6', modules: ['Test'])], build_by_default: false)
+  include_directories: inc, dependencies: [core, qt_quick, dependency('qt6', modules: ['Core', 'Gui', 'Test'], private_headers: true)], build_by_default: false)
 
 configure_file(input: 'data/eightbus.service.in', output: 'eightbus.service',
   configuration: {'bindir': bindir}, install_dir: get_option('prefix') / 'lib/systemd/user')

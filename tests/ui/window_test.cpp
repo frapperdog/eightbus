@@ -12,6 +12,7 @@
 #include <QQuickWindow>
 #include <QSet>
 #include <QtTest>
+#include <private/qwindow_p.h>
 
 #include "protocol/paths.hpp"
 #include "ui/desk.hpp"
@@ -65,6 +66,11 @@ private:
     QQuickItem* item(const QString& name) { return find(window_->contentItem(), name); }
     QQuickItem* fader(int strip) { return item("strip" + QString::number(strip))->property("fader").value<QQuickItem*>(); }
     QPoint centre(QQuickItem* i) { return i->mapToScene(QPointF(i->width() / 2, i->height() / 2)).toPoint(); }
+    void expose(bool on) {
+        QWindowPrivate::get(window_)->exposed = on;
+        QExposeEvent event(on ? QRegion(QRect({}, window_->size())) : QRegion());
+        QCoreApplication::sendEvent(window_, &event);
+    }
     QVariant value(const char* key) { return desk_.values()->value(key); }
 
 private slots:
@@ -108,6 +114,19 @@ private slots:
         QCOMPARE(desk_.meterTick(), paused);
         window_->showNormal();
         window_->requestActivate();
+        QTRY_VERIFY(desk_.meterTick() > paused);
+    }
+
+    void metersPauseWhenNothingIsShown() {
+        const auto initial = desk_.meterTick();
+        QTRY_VERIFY(desk_.meterTick() > initial);
+        // What Wayland reports for a minimised window: still visible, but not exposed.
+        expose(false);
+        QVERIFY(window_->isVisible() && window_->visibility() != QWindow::Minimized);
+        const auto paused = desk_.meterTick();
+        QTest::qWait(200);
+        QCOMPARE(desk_.meterTick(), paused);
+        expose(true);
         QTRY_VERIFY(desk_.meterTick() > paused);
     }
 

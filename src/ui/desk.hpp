@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QLocalSocket>
 #include <QObject>
+#include <QPointer>
 #include <QQmlPropertyMap>
 #include <QTimer>
 #include <QWindow>
@@ -112,7 +113,11 @@ signals:
     void preferencesChanged();
     void copiedChanged();
 
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override;
+
 private:
+    void updateMeters();
     void setMetersActive(bool active);
     void connectNow();
     void startDetached();
@@ -125,6 +130,7 @@ private:
     void setProblem(const QString& text);
     void updateSolo();
 
+    QPointer<QWindow> window_;
     QLocalSocket socket_;
     QTimer retry_, flush_, restartTimeout_, waitForExit_;
     struct Values final : QQmlPropertyMap {

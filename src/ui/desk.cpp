@@ -193,11 +193,21 @@ void Desk::watchApps(bool enabled) {
 }
 
 void Desk::trackWindow(QWindow* window) {
-    const auto updateMeters = [window, this] {
-        setMetersActive(window->isVisible() && window->visibility() != QWindow::Minimized);
-    };
-    QObject::connect(window, &QWindow::visibilityChanged, this, updateMeters);
+    window_ = window;
+    connect(window, &QWindow::visibilityChanged, this, &Desk::updateMeters);
+    window->installEventFilter(this);
     updateMeters();
+}
+
+// Wayland does not tell a program that it was minimised. It only stops asking for pictures,
+// which Qt reports as the window no longer being exposed.
+bool Desk::eventFilter(QObject* object, QEvent* event) {
+    if (object == window_ && event->type() == QEvent::Expose) updateMeters();
+    return QObject::eventFilter(object, event);
+}
+
+void Desk::updateMeters() {
+    if (window_) setMetersActive(window_->isExposed() && window_->visibility() != QWindow::Minimized);
 }
 
 void Desk::setMetersActive(bool active) {
