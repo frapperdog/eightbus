@@ -20,6 +20,7 @@
 #include <set>
 #include <vector>
 
+#include "engine/cycle_watch.hpp"
 #include "engine/engine.hpp"
 #include "protocol/params.hpp"
 
@@ -152,6 +153,7 @@ private:
 
     bool meterApps_ = false;
     std::atomic<int> xruns_{0};
+    CycleWatch watch_;  // audio thread only
     Engine& engine_;
     pw_main_loop* loop_ = nullptr;
     pw_context* context_ = nullptr;

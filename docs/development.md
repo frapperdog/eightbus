@@ -51,6 +51,7 @@ python3 tests/integration/window.py        # the window, without showing it
 python3 tests/integration/apps.py          # moving and remembering apps, about 90 seconds
 python3 tests/integration/app_profiles.py # remembered levels, peak taps and diagnostics
 python3 tests/integration/apps_window.py   # the Apps panel, without showing it
+python3 tests/integration/diagnostics.py  # the dropout counter
 python3 tests/integration/latency.py
 python3 tests/integration/extras.py        # scenes, recorder, network, MIDI and hotkeys
 python3 tests/integration/soak.py 600 256  # 10 minutes: dropouts at a 256-frame buffer

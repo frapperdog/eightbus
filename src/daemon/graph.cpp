@@ -15,6 +15,7 @@
 #include <QDebug>
 #include <algorithm>
 #include <cerrno>
+#include <ctime>
 #include <cmath>
 #include <cstring>
 
@@ -427,16 +428,21 @@ void Graph::onProcess(void* data, spa_io_position* position) {
     auto* self = static_cast<Graph*>(data);
     if (!position) return;
     const auto frames = static_cast<uint32_t>(position->clock.duration);
+    const auto& clock = position->clock;
+    // Without a sound card to wait for, such as when rendering to a file, there are no deadlines.
+    const uint64_t deadline = clock.flags & SPA_IO_CLOCK_FLAG_FREEWHEEL ? 0 : clock.next_nsec;
+    if (self->watch_.begin({clock.id, clock.rate.denom, clock.position, clock.duration, deadline}))
+        self->xruns_.fetch_add(1, std::memory_order_relaxed);
     const float* in[kInputPorts];
     float* out[kOutputPorts];
     for (int i = 0; i < kInputPorts; ++i) in[i] = static_cast<const float*>(pw_filter_get_dsp_buffer(self->inPorts_[i], frames));
     for (int i = 0; i < kOutputPorts; ++i) out[i] = static_cast<float*>(pw_filter_get_dsp_buffer(self->outPorts_[i], frames));
-#ifdef SPA_IO_CLOCK_FLAG_XRUN_RECOVER
-    if (position->clock.flags & SPA_IO_CLOCK_FLAG_XRUN_RECOVER)
-        self->xruns_.fetch_add(1, std::memory_order_relaxed);
-#endif
     self->engine_.process(in, out, static_cast<int>(frames), position->clock.rate.denom);
     self->readMidi();
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (self->watch_.end(static_cast<uint64_t>(now.tv_sec) * 1000000000 + static_cast<uint64_t>(now.tv_nsec)))
+        self->xruns_.fetch_add(1, std::memory_order_relaxed);
 }
 
 void Graph::readMidi() {

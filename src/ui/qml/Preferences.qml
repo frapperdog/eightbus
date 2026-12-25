@@ -168,7 +168,7 @@ Window {
                 }
                 Note { y: 238; text: diagnostics.stats.profileSaveFailed
                     ? qsTr("App levels could not be saved. Eightbus will retry every five seconds.")
-                    : qsTr("CPU is measured against one core. Xruns count missed mixer cycles since startup. One buffer excludes device and round-trip delays.") }
+                    : qsTr("CPU is measured against one core. Xruns count interruptions in the mixer since it started. One buffer excludes device and round-trip delays.") }
             }
             Column {
                 width: parent.width; visible: prefs.page === 4; spacing: 10

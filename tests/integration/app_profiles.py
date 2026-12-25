@@ -1,35 +1,9 @@
 """0.6.2 app preferences and live meters in the private session used by apps.py."""
 import json
 import os
-import socket
 import time
 
-from rig import Session, tone, wait
-
-
-class Client:
-    def __init__(self, session):
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.settimeout(5)
-        self.sock.connect(os.path.join(session.env["XDG_RUNTIME_DIR"], "eightbus", "control.sock"))
-        self.io = self.sock.makefile("rwb")
-        self.request("hello", protocol=1)
-
-    def request(self, op, **fields):
-        self.io.write(json.dumps(dict(fields, op=op, id=1)).encode() + b"\n")
-        self.io.flush()
-        while True:
-            reply = json.loads(self.io.readline())
-            if "event" not in reply:
-                assert reply["ok"], reply
-                return reply
-
-    def app(self):
-        return next((a for a in self.request("apps")["apps"] if a["app"] == "player"), None)
-
-    def close(self):
-        self.io.close()
-        self.sock.close()
+from rig import Client, Session, tone, wait
 
 
 def play():

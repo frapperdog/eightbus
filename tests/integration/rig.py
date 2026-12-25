@@ -8,6 +8,7 @@ import math
 import os
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import tempfile
@@ -150,6 +151,33 @@ class Session:
         self.log.close()
         if not keep:
             shutil.rmtree(self.dir, ignore_errors=True)
+
+
+class Client:
+    """A plain connection to the running mixer."""
+
+    def __init__(self, session):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(5)
+        self.sock.connect(os.path.join(session.env["XDG_RUNTIME_DIR"], "eightbus", "control.sock"))
+        self.io = self.sock.makefile("rwb")
+        self.request("hello", protocol=1)
+
+    def request(self, op, **fields):
+        self.io.write(json.dumps(dict(fields, op=op, id=1)).encode() + b"\n")
+        self.io.flush()
+        while True:
+            reply = json.loads(self.io.readline())
+            if "event" not in reply:
+                assert reply["ok"], reply
+                return reply
+
+    def app(self, key="player"):
+        return next((a for a in self.request("apps")["apps"] if a["app"] == key), None)
+
+    def close(self):
+        self.io.close()
+        self.sock.close()
 
 
 def wait(condition, what, timeout=10.0):

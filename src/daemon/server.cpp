@@ -75,9 +75,7 @@ void Server::sendMeters() {
         cpuClock_.start();
         stats = QJsonObject{{"cpu", percent}, {"added", console_.status()["added_ms"]},
                             {"profileSaveFailed", assignments_.saveFailed()}};
-#ifdef SPA_IO_CLOCK_FLAG_XRUN_RECOVER
         stats["xruns"] = graph_.xruns();
-#endif
     }
     const auto decibels = [](auto& peaks) {
         QJsonArray list;
