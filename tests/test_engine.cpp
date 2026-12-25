@@ -4,6 +4,8 @@
 #include <vector>
 
 #include "engine/engine.hpp"
+#include "engine/rt_guard.hpp"
+#include "protocol/quantum.hpp"
 
 using namespace eightbus;
 
@@ -32,6 +34,25 @@ struct Desk {
     }
 };
 }  // namespace
+
+TEST_CASE("latency requests accept only supported frame counts at the reference rate") {
+    CHECK(std::string_view(nodeLatency("")) == "256/48000");
+    for (const auto frames : {"64", "128", "256", "512", "1024", "2048"}) {
+        REQUIRE(nodeLatency(frames));
+        CHECK(nodeLatency(frames) == std::string(frames) + "/48000");
+    }
+    for (const auto invalid : {"0", "127", "-64", "128/96000", "256 ", "8192"})
+        CHECK(nodeLatency(invalid) == nullptr);
+}
+
+TEST_CASE("the actual engine callback enters and leaves the real-time guard") {
+    Desk d;
+    d.apply();
+    const auto before = rtEntries;
+    d.level(0);
+    CHECK(rtEntries > before);
+    CHECK(rtDepth == 0);
+}
 
 TEST_CASE("mute, solo, routes and the fader bottom all silence a strip") {
     Desk d;

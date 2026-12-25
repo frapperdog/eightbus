@@ -1,4 +1,4 @@
-project('eightbus', 'cpp', version: '0.6.2',
+project('eightbus', 'cpp', version: '0.6.3',
         meson_version: '>= 1.1',
         default_options: ['cpp_std=c++20', 'warning_level=3', 'buildtype=debugoptimized'])
 
@@ -22,11 +22,13 @@ inc = include_directories('src')
 
 core_lib = static_library('eightbuscore',
   'src/protocol/params.cpp', 'src/dsp/mixer.cpp', 'src/dsp/processors.cpp',
-  'src/dsp/denoiser.cpp', 'src/dsp/resampler.cpp', 'src/dsp/pitch.cpp', 'src/dsp/effects.cpp', 'src/engine/engine.cpp',
+  'src/dsp/denoiser.cpp', 'src/dsp/resampler.cpp', 'src/dsp/pitch.cpp', 'src/dsp/effects.cpp',
   'src/media/wav.cpp', 'src/media/recorder.cpp', 'src/media/vban.cpp', 'src/media/network.cpp',
   include_directories: inc, dependencies: [rnnoise, threads])
 core = declare_dependency(link_with: core_lib, include_directories: inc, dependencies: threads)
 
+# Compile Engine::process in each consumer so its RtScope sees that target's guard flags.
+engine_src = files('src/engine/engine.cpp')
 # Replaces malloc, free and mutex locking, so it is linked only where it is wanted.
 guard_on = declare_dependency(sources: files('src/engine/rt_guard.cpp'),
   compile_args: '-DEIGHTBUS_RT_CHECK', dependencies: dl)
@@ -38,7 +40,7 @@ daemon_moc = qt6.compile_moc(headers: ['src/daemon/graph.hpp', 'src/daemon/assig
 daemon_src = files('src/daemon/graph.cpp', 'src/daemon/console.cpp', 'src/daemon/server.cpp', 'src/daemon/state.cpp',
   'src/daemon/extras.cpp', 'src/daemon/hotkeys.cpp', 'src/daemon/identity.cpp', 'src/daemon/assignments.cpp')
 
-eightbusd = executable('eightbusd', 'src/daemon/main.cpp', daemon_src, daemon_moc,
+eightbusd = executable('eightbusd', 'src/daemon/main.cpp', engine_src, daemon_src, daemon_moc,
   include_directories: inc, dependencies: [core, qt_core, qt_net, qt_dbus, pipewire, guard], install: true)
 eightbusctl = executable('eightbusctl', 'src/cli/main.cpp',
   include_directories: inc, dependencies: [core, qt_core, qt_net], install: true)
@@ -73,7 +75,7 @@ if qml_runner.found()
 endif
 
 if catch2.found()
-  unit = executable('unit-tests', 'tests/test_params.cpp', 'tests/test_mixer.cpp', 'tests/test_processors.cpp', 'tests/test_effects.cpp', 'tests/test_engine.cpp',
+  unit = executable('unit-tests', engine_src, 'tests/test_params.cpp', 'tests/test_mixer.cpp', 'tests/test_processors.cpp', 'tests/test_effects.cpp', 'tests/test_engine.cpp',
     'tests/test_media.cpp',
     'tests/test_state.cpp', 'src/daemon/state.cpp', 'tests/test_identity.cpp', 'tests/test_routing.cpp', 'tests/test_profiles.cpp', 'src/daemon/identity.cpp',
     include_directories: inc, dependencies: [core, qt_core, catch2, threads, guard_on])
@@ -83,9 +85,9 @@ endif
 executable('apps-window-test', 'tests/ui/apps_window_test.cpp', ui_src,
   qt6.compile_moc(sources: 'tests/ui/apps_window_test.cpp', include_directories: inc, dependencies: qt_quick),
   include_directories: inc, dependencies: [core, qt_quick, dependency('qt6', modules: ['Test'])], build_by_default: false)
-executable('latency-probe', 'tests/integration/latency_probe.cpp', dependencies: pipewire, build_by_default: false)
-executable('tap', 'tests/integration/tap.cpp', dependencies: pipewire, build_by_default: false)
-executable('tonegen', 'tests/integration/tonegen.cpp', dependencies: pipewire, build_by_default: false)
+executable('latency-probe', 'tests/integration/latency_probe.cpp', include_directories: inc, dependencies: pipewire, build_by_default: false)
+executable('tap', 'tests/integration/tap.cpp', include_directories: inc, dependencies: pipewire, build_by_default: false)
+executable('tonegen', 'tests/integration/tonegen.cpp', include_directories: inc, dependencies: pipewire, build_by_default: false)
 executable('roundtrip', 'tests/hardware/roundtrip.cpp', dependencies: pipewire, build_by_default: false)
 executable('midi-source', 'tests/integration/midi_source.cpp', dependencies: pipewire, build_by_default: false)
 executable('fake-portal', 'tests/integration/fake_portal.cpp',

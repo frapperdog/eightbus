@@ -73,7 +73,8 @@ void Server::sendMeters() {
             ? 100.0 * (current - lastCpu_) / cpuClock_.nsecsElapsed() : -1;
         lastCpu_ = current;
         cpuClock_.start();
-        stats = QJsonObject{{"cpu", percent}, {"added", console_.status()["added_ms"]}};
+        stats = QJsonObject{{"cpu", percent}, {"added", console_.status()["added_ms"]},
+                            {"profileSaveFailed", assignments_.saveFailed()}};
 #ifdef SPA_IO_CLOCK_FLAG_XRUN_RECOVER
         stats["xruns"] = graph_.xruns();
 #endif
@@ -233,15 +234,19 @@ void Server::handle(QLocalSocket* socket, const QByteArray& line) {
         return;
     } else if (op == "subscribe") {
         const bool enabled = request["enabled"].toBool(true);
+        // Validate the whole request before changing any live subscriptions.
+        Client next = client;
+        if (!request["topics"].isArray()) return fail({{"code", "unknown_topic"}});
         for (const auto& topic : request["topics"].toArray()) {
-            if (topic == "changes") client.changes = enabled;
-            else if (topic == "devices") client.devices = enabled;
-            else if (topic == "apps") client.apps = enabled;
-            else if (topic == "meters") client.meters = enabled;
-            else if (topic == "extras") client.extras = enabled;
+            if (topic == "changes") next.changes = enabled;
+            else if (topic == "devices") next.devices = enabled;
+            else if (topic == "apps") next.apps = enabled;
+            else if (topic == "meters") next.meters = enabled;
+            else if (topic == "extras") next.extras = enabled;
             else return fail({{"code", "unknown_topic"}, {"topic", topic}});
         }
-        if (request["appPeaks"].isBool()) client.peaks = request["appPeaks"].toBool();
+        if (request["appPeaks"].isBool()) next.peaks = request["appPeaks"].toBool();
+        client = next;
         syncTaps();
         if (client.meters && !meterTimer_.isActive()) meterTimer_.start();
         if (request["topics"].toArray() == QJsonArray{"meters"}) return send(socket, reply);

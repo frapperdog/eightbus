@@ -20,6 +20,7 @@
 
 #include "daemon/identity.hpp"
 #include "engine/rt_guard.hpp"
+#include "protocol/quantum.hpp"
 
 namespace eightbus {
 namespace {
@@ -120,6 +121,7 @@ struct PeakTap {
             e.version = PW_VERSION_FILTER_EVENTS;
             e.process = [](void* data, spa_io_position* pos) {
                 if (!pos) return;
+                const RtScope scope;
                 auto& tap = *static_cast<PeakTap*>(data);
                 const uint32_t frames = pos->clock.duration;
                 float high = 0;
@@ -399,7 +401,7 @@ void Graph::createEngineNode() {
     filter_ = pw_filter_new(core_, "eightbus.engine",
                             pw_properties_new(PW_KEY_NODE_NAME, "eightbus.engine", PW_KEY_NODE_DESCRIPTION, "Eightbus engine",
                                               PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Filter",
-                                              PW_KEY_MEDIA_ROLE, "DSP", PW_KEY_NODE_LATENCY, "256/48000",
+                                              PW_KEY_MEDIA_ROLE, "DSP", PW_KEY_NODE_LATENCY, eightbus::requestedLatency(),
                                               PW_KEY_NODE_ALWAYS_PROCESS, "true", PW_KEY_NODE_AUTOCONNECT, "false", nullptr));
     pw_filter_add_listener(filter_, &hook, &events, this);
 
@@ -421,6 +423,7 @@ void Graph::createEngineNode() {
 }
 
 void Graph::onProcess(void* data, spa_io_position* position) {
+    const RtScope scope;
     auto* self = static_cast<Graph*>(data);
     if (!position) return;
     const auto frames = static_cast<uint32_t>(position->clock.duration);
@@ -437,7 +440,6 @@ void Graph::onProcess(void* data, spa_io_position* position) {
 }
 
 void Graph::readMidi() {
-    const RtScope scope;
     pw_buffer* buffer = midiPort_ ? pw_filter_dequeue_buffer(midiPort_) : nullptr;
     if (!buffer) return;
     const spa_data& data = buffer->buffer->datas[0];

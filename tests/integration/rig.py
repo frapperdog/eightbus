@@ -22,22 +22,27 @@ BUSES = ["A1", "A2", "A3", "A4", "A5", "B1", "B2", "B3"]
 
 
 class Session:
-    def __init__(self, quantum=256):
+    def __init__(self, quantum=256, *, fixed_quantum=False):
+        if quantum not in (64, 128, 256, 512, 1024, 2048):
+            raise ValueError("Unsupported test quantum")
         self.dir = tempfile.mkdtemp(prefix="eightbus-")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("PIPEWIRE", "PULSE", "XDG", "DBUS"))}
         for name in ("RUNTIME_DIR", "STATE_HOME", "CONFIG_HOME", "DATA_HOME", "CACHE_HOME"):
             env["XDG_" + name] = os.path.join(self.dir, name.lower())
             os.makedirs(env["XDG_" + name], mode=0o700)
         env["HOME"] = self.dir
+        env["EIGHTBUS_QUANTUM"] = str(quantum)
         if PREFIX:
             env["PATH"] = f"{PREFIX}/bin:{env['PATH']}"
             env["LD_LIBRARY_PATH"] = f"{PREFIX}/lib"
         drop = os.path.join(env["XDG_CONFIG_HOME"], "pipewire", "pipewire.conf.d")
         os.makedirs(drop)
+        # Pin only the private soak graph. No desktop settings or global metadata changes.
+        maximum = f" default.clock.max-quantum = {quantum}" if fixed_quantum else ""
         with open(os.path.join(drop, "test.conf"), "w") as f:
             f.write("context.properties.rules = [ { matches = [ { cpu.vm.name = !null } ] actions = { update-props = {"
-                    f" default.clock.min-quantum = {quantum} default.clock.quantum = {quantum} }} }} }} ]\n"
-                    f"context.properties = {{ default.clock.quantum = {quantum} default.clock.min-quantum = {quantum} }}\n")
+                    f" default.clock.min-quantum = {quantum} default.clock.quantum = {quantum}{maximum} }} }} }} ]\n"
+                    f"context.properties = {{ default.clock.quantum = {quantum} default.clock.min-quantum = {quantum}{maximum} }}\n")
         # Without this WirePlumber would open the real sound cards, Bluetooth and cameras,
         # and compete with the desktop for them.
         drop = os.path.join(env["XDG_CONFIG_HOME"], "wireplumber", "wireplumber.conf.d")

@@ -192,6 +192,14 @@ void Desk::watchApps(bool enabled) {
         send({{"op","subscribe"}, {"topics",QJsonArray{"meters"}}, {"appPeaks",enabled}});
 }
 
+void Desk::trackWindow(QWindow* window) {
+    const auto updateMeters = [window, this] {
+        setMetersActive(window->isVisible() && window->visibility() != QWindow::Minimized);
+    };
+    QObject::connect(window, &QWindow::visibilityChanged, this, updateMeters);
+    updateMeters();
+}
+
 void Desk::setMetersActive(bool active) {
     if (metersActive_ == active) return;
     metersActive_ = active;

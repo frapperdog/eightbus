@@ -18,7 +18,7 @@ from rig import BUILD, BUSES, CHANNELS, STRIPS, Session, Tap, tone
 seconds = int(sys.argv[1]) if len(sys.argv) > 1 else 600
 quantum = int(sys.argv[2]) if len(sys.argv) > 2 else 256
 FREQUENCY = 1000
-s = Session(quantum=quantum)
+s = Session(quantum=quantum, fixed_quantum=True)
 failed = False
 try:
     for i in range(1, 6):
@@ -99,6 +99,7 @@ try:
         checked += 48000
     used = (cpu() - used) / (time.time() - start)
 
+    top.wait(timeout=10)
     first, last, quanta = {}, {}, set()
     with open(top_path) as f:
         for line in f:
@@ -131,6 +132,9 @@ try:
                 before = x[-2:]
         print(f"seconds of the recording with a gap in them: {broken}")
         failed = "lost" in s.ctl("net").replace("0 packets lost", "") or broken > len(breaks)
+    if top.returncode or quanta != {(quantum, 48000)}:
+        print(f"FAIL expected only {quantum} frames at 48000 Hz, observed {sorted(quanta)}, pw-top exit {top.returncode}")
+        failed = True
     failed |= len(errors) < 7 or any(errors.values()) or bool(breaks) or peak < 0.03
 finally:
     s.close()

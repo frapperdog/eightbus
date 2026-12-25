@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QQmlPropertyMap>
 #include <QTimer>
+#include <QWindow>
 #include <QVariantList>
 #include <array>
 
@@ -43,7 +44,7 @@ public:
     ~Desk() override;
 
     QQmlPropertyMap* values() { return &values_; }
-    void setMetersActive(bool active);
+    void trackWindow(QWindow* window);
     bool running() const { return greeted_; }
     bool audio() const { return audio_; }
     QVariantList outputs() const { return outputs_; }
@@ -112,6 +113,7 @@ signals:
     void copiedChanged();
 
 private:
+    void setMetersActive(bool active);
     void connectNow();
     void startDetached();
     void lostConnection();
@@ -125,7 +127,9 @@ private:
 
     QLocalSocket socket_;
     QTimer retry_, flush_, restartTimeout_, waitForExit_;
-    QQmlPropertyMap values_;
+    struct Values final : QQmlPropertyMap {
+        Values() : QQmlPropertyMap(this, nullptr) {}
+    } values_;
     QJsonObject pending_;
     QVariantList outputs_, inputs_, apps_, savedApps_;
     QVariantMap connected_, extras_;

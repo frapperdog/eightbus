@@ -10,6 +10,7 @@ namespace eightbus {
 class Profiles {
     QString path_;
     QJsonObject entries_;
+    bool dirty_ = false;
 public:
     static bool valid(const QJsonObject& p) {
         static const QRegularExpression icon(QStringLiteral("\\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}\\z"));
@@ -37,6 +38,7 @@ public:
         else next[app] = p;
         if (!saveState(path_, next)) return false;
         entries_ = next;
+        dirty_ = false;
         return true;
     }
     bool adjust(const QString& app, const QString& field, QJsonValue value) {
@@ -45,9 +47,15 @@ public:
         profile[field] = value;
         if (!valid(profile)) return false;
         entries_[app] = profile;
+        dirty_ = true;
         return true;
     }
-    bool flush() const { return saveState(path_, entries_); }
+    bool flush() {
+        if (!dirty_) return true;
+        if (!saveState(path_, entries_)) return false;
+        dirty_ = false;
+        return true;
+    }
 };
 
 }  // namespace eightbus

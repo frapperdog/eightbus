@@ -16,6 +16,10 @@ The programs are `eightbusd` (the mixer), `eightbus` (the window) and `eightbusc
 
 If the daemon is killed hard, its devices stay so that apps do not jump to your speakers. Start it again to pick them up, or run `eightbusctl cleanup`.
 
+## Buffer requests
+
+The mixer requests 256 frames at 48 kHz by default. Set `EIGHTBUS_QUANTUM` in the daemon environment to 64, 128, 256, 512, 1024 or 2048 before startup. For example, run `env EIGHTBUS_QUANTUM=128 build/eightbusd` when no other Eightbus daemon is running. Remove the variable to restore the default. The request expresses a duration at a 48 kHz reference rate. PipeWire negotiates the actual graph size. Check the result in **Settings → Diagnostics**. Smaller buffers can increase the risk of dropouts.
+
 ## Build the Arch package
 
 Needs `base-devel` and `git`. `makepkg` offers to install everything else.
@@ -30,6 +34,8 @@ cd packaging/out && makepkg -si
 Pushing a tag such as `v0.5.0` makes GitHub build the same package on a clean Arch system, test it and publish it as a release.
 
 ## Tests
+
+Run `bash tests/integration/audit.sh` from the checkout to build in a temporary directory, check the control protocol, app profiles, routing and window behavior, then run two minutes of mic processing at 128 frames and ten minutes of heavy processing at 256 frames. The runner logs to your home directory. The soak tests pin only their private graph and fail if pw-top does not confirm the requested quantum at 48 kHz.
 
 `meson test -C build` runs the unit suite when Catch2 is available and the offscreen routing tests when Meson finds Qt 6’s QML test runner. The private PipeWire tests below require a session that can create local sockets. The app recovery test monitors `target.object` during forced link loss to catch even a brief move to an unrelated strip.
 
@@ -52,4 +58,4 @@ python3 tests/integration/soak.py 600 256  # 10 minutes: dropouts at a 256-frame
 
 `tests/hardware/devices.py` uses your real devices in the desktop session, so read its header first. It plays nothing unless you add `--noise`, and it will not start while an app is playing or recording. It needs `ninja -C build roundtrip`.
 
-`meson setup build-check -Drt_check=true` makes a build that aborts if the audio thread allocates, frees or locks.
+`meson setup build-check -Drt_check=true` enables allocation, free and mutex checks in the daemon’s process and peak callbacks. The unit suite always compiles the engine with the guard and verifies that the callback enters it.

@@ -1,5 +1,6 @@
 // Sends one pulse out of "pulse" and counts samples until it arrives at "return".
 // Prints: <delay in samples> <buffer size>. Test links the two ports through the path to measure.
+#include "protocol/quantum.hpp"
 #include <pipewire/filter.h>
 #include <pipewire/pipewire.h>
 
@@ -45,7 +46,7 @@ int main(int argc, char** argv) {
     events.version = PW_VERSION_FILTER_EVENTS;
     events.process = process;
     pw_filter* filter = pw_filter_new_simple(pw_main_loop_get_loop(p.loop), "probe",
-        pw_properties_new(PW_KEY_NODE_NAME, "probe", PW_KEY_NODE_LATENCY, "256/48000", nullptr), &events, &p);
+        pw_properties_new(PW_KEY_NODE_NAME, "probe", PW_KEY_NODE_LATENCY, eightbus::requestedLatency(), nullptr), &events, &p);
     const auto port = [&](pw_direction d, const char* name) {
         return pw_filter_add_port(filter, d, PW_FILTER_PORT_FLAG_MAP_BUFFERS, 8,
             pw_properties_new(PW_KEY_FORMAT_DSP, "32 bit float mono audio", PW_KEY_PORT_NAME, name, nullptr), nullptr, 0);

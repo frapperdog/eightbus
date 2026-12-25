@@ -18,6 +18,7 @@ public:
     Assignments(Graph& graph, QString path);
 
     ~Assignments() override;
+    bool saveFailed() const { return saveFailed_; }
     QJsonObject profile(const QString& key) const { return profiles_.get(key); }
     bool setProfile(const QString& key, const QJsonObject& p);
     bool adjust(const QString& key, const QString& field, QJsonValue value);
@@ -58,6 +59,7 @@ private:
     QString path_;
     Profiles profiles_;
     QTimer saveLevels_;
+    bool saveFailed_ = false;
     std::map<QString, Saved> saved_;
     std::map<QString, Visit> visits_;
 };

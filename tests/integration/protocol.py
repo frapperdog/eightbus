@@ -52,6 +52,9 @@ try:
                          ({"strip.v1.mute": 1}, "wrong_type"), ({"strip.in1.device": "eightbus.sink.v1"}, "own_device")):
         check(a.ask(op="set", values=values)["error"]["code"] == code, f"{values} is refused as {code}")
     b.ask(op="subscribe", topics=["changes"])
+    rejected = b.ask(op="subscribe", topics=["changes", "invalid"], enabled=False)
+    check(rejected["error"]["code"] == "unknown_topic", "invalid subscription rejected")
+    # The following changes must still reach b after the rejected unsubscribe.
     worst = 0
     for i in range(200):
         start = time.perf_counter()

@@ -1,6 +1,7 @@
 // Records all 64 bus channels as one PipeWire node, for tests.
 // Audio goes straight into a memory-mapped ring, so slow disks cannot cause gaps in the recording.
 // File layout: int64 frames written, padding to 4096 bytes, then kFrames x 64 floats.
+#include "protocol/quantum.hpp"
 #include <fcntl.h>
 #include <pipewire/filter.h>
 #include <pipewire/pipewire.h>
@@ -49,7 +50,7 @@ int main(int argc, char** argv) {
     events.version = PW_VERSION_FILTER_EVENTS;
     events.process = process;
     pw_filter* filter = pw_filter_new_simple(pw_main_loop_get_loop(loop), "tap",
-        pw_properties_new(PW_KEY_NODE_NAME, "tap", PW_KEY_NODE_LATENCY, "256/48000", PW_KEY_NODE_ALWAYS_PROCESS, "true", nullptr),
+        pw_properties_new(PW_KEY_NODE_NAME, "tap", PW_KEY_NODE_LATENCY, eightbus::requestedLatency(), PW_KEY_NODE_ALWAYS_PROCESS, "true", nullptr),
         &events, &tap);
     for (int p = 0; p < kPorts; ++p)
         tap.ports[p] = pw_filter_add_port(filter, PW_DIRECTION_INPUT, PW_FILTER_PORT_FLAG_MAP_BUFFERS, 8,

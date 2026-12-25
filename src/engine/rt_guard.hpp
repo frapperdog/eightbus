@@ -6,8 +6,9 @@ namespace eightbus {
 
 #ifdef EIGHTBUS_RT_CHECK
 extern thread_local int rtDepth;
+inline thread_local unsigned rtEntries = 0;
 struct RtScope {
-    RtScope() { ++rtDepth; }
+    RtScope() { ++rtDepth; ++rtEntries; }
     ~RtScope() { --rtDepth; }
     RtScope(const RtScope&) = delete;
     RtScope& operator=(const RtScope&) = delete;

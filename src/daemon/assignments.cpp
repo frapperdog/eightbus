@@ -25,7 +25,12 @@ Assignments::Assignments(Graph& graph, QString path) : graph_(graph), path_(std:
     graph_.setProfileLookup([this](const QString& key) { return profiles_.get(key); });
     saveLevels_.setSingleShot(true);
     connect(&saveLevels_, &QTimer::timeout, this, [this] {
-        if (!profiles_.flush()) qWarning() << "Could not save app levels";
+        const bool failed = !profiles_.flush();
+        if (failed) {
+            if (!saveFailed_) qWarning() << "Could not save app levels, retrying in 5 seconds";
+            saveLevels_.start(5000);
+        }
+        saveFailed_ = failed;
         emit changed();
     });
     load();
@@ -35,18 +40,21 @@ Assignments::Assignments(Graph& graph, QString path) : graph_(graph), path_(std:
 Assignments::~Assignments() {
     graph_.setProfileLookup({});
     graph_.setHome({});
-    if (saveLevels_.isActive() && !profiles_.flush()) qWarning() << "Could not save app levels";
+    if (!profiles_.flush()) qWarning() << "Could not save app levels";
 }
 
 bool Assignments::setProfile(const QString& key, const QJsonObject& p) {
     if (!profiles_.replace(key, p)) return false;
+    // replace writes all entries, including any changes waiting for a retry.
+    saveLevels_.stop();
+    saveFailed_ = false;
     emit changed();
     return true;
 }
 
 bool Assignments::adjust(const QString& key, const QString& field, QJsonValue value) {
     if (!profiles_.adjust(key, field, value)) return false;
-    saveLevels_.start(300);
+    if (!saveFailed_) saveLevels_.start(300);
     return true;
 }
 

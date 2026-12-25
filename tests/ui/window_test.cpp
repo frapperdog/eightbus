@@ -74,6 +74,7 @@ private slots:
         engine_.load(QUrl("qrc:/eightbus/Main.qml"));
         QVERIFY(!engine_.rootObjects().isEmpty());
         window_ = qobject_cast<QQuickWindow*>(engine_.rootObjects().first());
+        desk_.trackWindow(window_);
         window_->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(window_));
     }
@@ -95,6 +96,19 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(desk_.running() && desk_.audio(), 8000);
         QTRY_COMPARE(desk_.outputs().size(), 1);
         other_ = std::make_unique<Other>();
+    }
+
+    void metersPauseWhenMinimizedAndResumeOnRestore() {
+        const auto initial = desk_.meterTick();
+        QTRY_VERIFY(desk_.meterTick() > initial);
+        window_->showMinimized();
+        QTRY_COMPARE(window_->visibility(), QWindow::Minimized);
+        const auto paused = desk_.meterTick();
+        QTest::qWait(200);
+        QCOMPARE(desk_.meterTick(), paused);
+        window_->showNormal();
+        window_->requestActivate();
+        QTRY_VERIFY(desk_.meterTick() > paused);
     }
 
     void everythingIsReachableByTabAndOnScreen() {

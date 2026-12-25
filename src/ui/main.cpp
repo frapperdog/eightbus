@@ -74,8 +74,7 @@ int main(int argc, char** argv) {
     QObject::connect(&desktop, &Desktop::requested, window, [window] {
         QMetaObject::invokeMethod(window, "presentMixer");
     });
-    QObject::connect(window, &QWindow::visibleChanged, &desk, &eightbus::Desk::setMetersActive);
-    desk.setMetersActive(window->isVisible());
+    desk.trackWindow(window);
     auto* toggle = menu.addAction(QString(), window, [&] {
         if (window->isVisible() && window->visibility() != QWindow::Minimized) window->close();
         else desktop.Show();

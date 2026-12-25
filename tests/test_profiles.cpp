@@ -1,4 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
+#include <QDir>
+#include <QFile>
 #include <QTemporaryDir>
 #include "daemon/profiles.hpp"
 
@@ -32,4 +34,24 @@ TEST_CASE("invalid profile data cannot replace saved levels") {
     CHECK_FALSE(p.replace("app", {{"label",QString(49,'x')}}));
     CHECK_FALSE(p.adjust("app","mute",3));
     CHECK(p.get("app")["mute"].toBool());
+}
+
+TEST_CASE("failed profile writes retain the latest levels until storage recovers") {
+    QTemporaryDir dir;
+    const auto file = dir.filePath("profiles.json");
+    Profiles p(file);
+    REQUIRE(p.replace("player", {{"volume", 25}}));
+    REQUIRE(p.adjust("player", "volume", 50));
+    // A directory at the destination also blocks writes when testing as root.
+    REQUIRE(QFile::remove(file));
+    REQUIRE(QDir().mkdir(file));
+    REQUIRE_FALSE(p.flush());
+    CHECK(p.get("player")["volume"].toInt() == 50);
+    REQUIRE(p.adjust("player", "volume", 75));
+    REQUIRE(QDir().rmdir(file));
+    REQUIRE(p.flush());
+    CHECK(Profiles(file).get("player")["volume"].toInt() == 75);
+    REQUIRE(QFile::remove(file));
+    CHECK(p.flush());
+    CHECK_FALSE(QFile::exists(file));
 }
