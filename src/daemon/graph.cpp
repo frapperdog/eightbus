@@ -436,9 +436,7 @@ void Graph::onProcess(void* data, spa_io_position* position) {
     if (!position) return;
     const auto frames = static_cast<uint32_t>(position->clock.duration);
     const auto& clock = position->clock;
-    // Without a sound card to wait for, such as when rendering to a file, there are no deadlines.
-    const uint64_t deadline = clock.flags & SPA_IO_CLOCK_FLAG_FREEWHEEL ? 0 : clock.next_nsec;
-    if (self->watch_.begin({clock.id, clock.rate.denom, clock.position, clock.duration, deadline}))
+    if (self->watch_.begin({clock.id, clock.rate.denom, clock.position, clock.duration, clock.nsec}))
         self->xruns_.fetch_add(1, std::memory_order_relaxed);
     const float* in[kInputPorts];
     float* out[kOutputPorts];
@@ -448,8 +446,7 @@ void Graph::onProcess(void* data, spa_io_position* position) {
     self->readMidi();
     timespec now{};
     clock_gettime(CLOCK_MONOTONIC, &now);
-    if (self->watch_.end(static_cast<uint64_t>(now.tv_sec) * 1000000000 + static_cast<uint64_t>(now.tv_nsec)))
-        self->xruns_.fetch_add(1, std::memory_order_relaxed);
+    self->watch_.end(static_cast<uint64_t>(now.tv_sec) * 1000000000 + static_cast<uint64_t>(now.tv_nsec));
 }
 
 void Graph::readMidi() {
