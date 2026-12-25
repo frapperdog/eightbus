@@ -49,6 +49,23 @@ try:
     print("ok   live peak and CPU samples, V2 route still confirmed")
     c.request("app.move", app="player", strip="v3")
     wait(lambda: c.app()["route"] == "connected" and c.app()["strip"] == "v3", "move with meter active")
+    # Switching the meters must not disturb what is said about the route.
+    time.sleep(1)
+    watcher = Client(s)
+    watcher.request("subscribe", topics=["apps"])
+    for on in [False, True] * 10:
+        m.request("subscribe", topics=["meters"], appPeaks=on)
+        time.sleep(0.3)
+    watcher.sock.settimeout(0.5)
+    routes = []
+    try:
+        while True:
+            routes += [x["route"] for x in json.loads(watcher.io.readline()).get("apps", []) if x["app"] == "player"]
+    except TimeoutError:
+        pass
+    watcher.close()
+    assert routes and set(routes) == {"connected"}, f"routes seen while switching the meters: {routes}"
+    print("ok   the route stays confirmed while the meters are switched")
     m.close()
     wait(lambda: not any(n and n.startswith("eightbus.peak.") for n in s.nodes()), "passive meter teardown")
     assert c.app()["route"] == "connected"

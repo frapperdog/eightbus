@@ -751,13 +751,11 @@ void Graph::monitorApps(bool enabled) {
     changed();
 }
 
+// By name, because a meter's links outlive the meter for a moment. A link whose end is already gone
+// is no route either.
 bool Graph::meterNode(uint32_t id) const {
     const auto node = nodes_.find(id);
-    if (node == nodes_.end() || !node->second.name.startsWith("eightbus.peak.")) return false;
-    return std::any_of(streams_.begin(), streams_.end(), [id](const auto& item) {
-        const auto& tap = item.second->tap;
-        return tap && tap->filter && pw_filter_get_node_id(tap->filter) == id;
-    });
+    return node == nodes_.end() || node->second.name.startsWith("eightbus.peak.");
 }
 
 QJsonObject Graph::takeAppPeaks() {
