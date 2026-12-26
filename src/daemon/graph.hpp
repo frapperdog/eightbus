@@ -151,7 +151,8 @@ private:
     std::vector<uint32_t> portsOf(uint32_t node, bool output) const;
     std::optional<uint32_t> findNode(const QString& name) const;
     void linkCapture(std::set<PortPair>& wanted, int strip, uint32_t node) const;
-    void linkPlayback(std::set<PortPair>& wanted, int bus, uint32_t node) const;
+    // Returns the channels that the device plays, one bit each.
+    unsigned linkPlayback(std::set<PortPair>& wanted, int bus, uint32_t node) const;
     void roundtrip();
 
     bool meterApps_ = false;

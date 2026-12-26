@@ -68,3 +68,4 @@ Why the mixer behaves the way it does.
 | D63 | An app shows the icon of its menu entry. When the computer has none for it, a plain outline is shown. | A made-up icon could be taken for another app. |
 | D64 | The virtual strips have three different default colours. | An app's colour then tells where it plays. Colours chosen by the user stay. |
 | D65 | The buffer size is saved apart from the mix, and a scene does not change it. | It depends on the computer, not on the mix. |
+| D66 | By default a bus folds the channels that its device lacks into those it has, at -3 dB. LFE is dropped. Side and rear pairs stand in for each other before the front does. Without a device, and on B buses, nothing is folded. | Otherwise most speech in games and films, which is in the center, is never heard on stereo speakers. The levels are those of `downmix-a`. |

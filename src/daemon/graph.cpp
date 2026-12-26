@@ -631,34 +631,40 @@ void Graph::linkCapture(std::set<PortPair>& wanted, int strip, uint32_t node) co
     }
 }
 
-void Graph::linkPlayback(std::set<PortPair>& wanted, int bus, uint32_t node) const {
+unsigned Graph::linkPlayback(std::set<PortPair>& wanted, int bus, uint32_t node) const {
     const auto engine = findNode("eightbus.engine");
-    if (!engine) return;
+    if (!engine) return 0;
+    unsigned channels = 0;
     const auto to = portsOf(node, false);
     for (const uint32_t from : portsOf(*engine, true)) {
         for (int c = 0; c < kBusChannels; ++c) {
             if (ports_.at(from).name != engineOutput(bus, c)) continue;
             for (const uint32_t port : to) {
                 const QString& channel = ports_.at(port).channel;
-                if ((to.size() == 1 && c < 2) || channel == latin(kChannelNames[c]) || channel == QString("AUX%1").arg(c))
+                if ((to.size() == 1 && c < 2) || channel == latin(kChannelNames[c]) || channel == QString("AUX%1").arg(c)) {
                     wanted.insert({from, port});
+                    channels |= 1u << c;
+                }
             }
         }
     }
+    return channels;
 }
 
 void Graph::reconcileLinks() {
     std::set<PortPair> wanted;
+    std::array<unsigned, kBuses> channels{};
     for (const auto& device : virtualDevices()) {
         const auto node = findNode(device.name);
         if (!node) continue;
         if (device.sink) linkCapture(wanted, device.index, *node);
-        else linkPlayback(wanted, device.index, *node);
+        else channels[device.index] = linkPlayback(wanted, device.index, *node);
     }
     for (int s = 0; s < kPhysicalStrips; ++s)
         if (const auto node = findNode(stripDevice_[s])) linkCapture(wanted, s, *node);
     for (int b = 0; b < kHardwareBuses; ++b)
-        if (const auto node = findNode(busDevice_[b])) linkPlayback(wanted, b, *node);
+        if (const auto node = findNode(busDevice_[b])) channels[b] = linkPlayback(wanted, b, *node);
+    for (int b = 0; b < kBuses; ++b) engine_.setDeviceChannels(b, channels[b]);
 
     if (midiOn_)
         if (const auto engine = findNode("eightbus.engine"))

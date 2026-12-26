@@ -243,7 +243,7 @@ private slots:
             {"effects", {3 + 3 + 8, 3 + 5 + 8}},
             // Scenes, recorder and player, eight streams, MIDI controls, hotkeys.
             {"extras", {6 + 2, 6 + 8, 6 + 2 + 8 * 6, 6 + 8 * 3 + 8 * 2, 6 + 8 * 10 + 8}},
-            {"bus0", {4 + 1 + 9 + 1 + 6 + 2 + 3, 4 + 16, 4 + 6}}};
+            {"bus0", {4 + 1 + 9 + 1 + 6 + 2 + 3, 4 + 16, 4 + 7}}};
         for (const auto& c : cases) {
             auto* key = item(c.owner)->property("soundKey").value<QQuickItem*>();
             if (!key) key = item(c.owner);

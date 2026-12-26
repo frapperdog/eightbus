@@ -36,7 +36,7 @@ Sections 9 to 13 list what has been checked by running it, with PipeWire 1.6.12 
 - **Playback path:** app → virtual sink → its monitor ports → engine → ALSA sink.
 - **Capture path:** ALSA source → engine → virtual source → app.
 - Within one graph cycle each node runs after the nodes that feed it. The virtual devices should therefore add no extra buffer of delay.
-- The daemon creates every engine link itself, matching channels by name. A stereo device gets only FL and FR of its bus.
+- The daemon creates every engine link itself, matching channels by name. A stereo device gets only FL and FR of its bus, and the graph tells the engine so, which then folds the other channels into those two (D66 in [decisions.md](decisions.md)).
 - If a program both records from a B bus and plays into a virtual strip as a single node, the graph contains a loop. PipeWire detects this and marks the link as feedback. Two separate streams, which most call apps use, do not form a loop.
 
 ### Device binding

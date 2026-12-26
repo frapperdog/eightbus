@@ -68,12 +68,9 @@ void Mixer::set(int slot, const Setting& s, bool snap) {
         strips_[i / kEqCells].eq[i % kEqCells].set(s, rate_, snap);
     } else if (slot < busLimiterSlot(0)) {
         Bus& bus = buses_[slot - busMixSlot(0)];
-        const auto mode = static_cast<BusMode>(static_cast<int>(s[busmix::Mode]));
-        const float minus3 = 0.70794578f, minus6 = 0.50118723f;
         move(bus.mono, s[busmix::Mono]);
-        move(bus.others, mode == BusMode::Direct ? 1 : 0);
-        move(bus.centre, mode == BusMode::DownmixA ? minus3 : mode == BusMode::DownmixB ? 1 : 0);
-        move(bus.surround, mode == BusMode::DownmixA ? minus3 : mode == BusMode::DownmixB ? minus6 : 0);
+        bus.mode = static_cast<BusMode>(static_cast<int>(s[busmix::Mode]));
+        setFold(bus, snap);
     } else if (slot < channelSlot(0, 0)) {
         buses_[slot - busLimiterSlot(0)].limiter.set(s[limiter::On] != 0, s[limiter::Ceiling], rate_, snap);
     } else if (slot < busCellSlot(0, 0, 0)) {
@@ -102,6 +99,37 @@ void Mixer::set(int slot, const Setting& s, bool snap) {
     } else {
         echo_.set(s, rate_, snap);
     }
+}
+
+void Mixer::setDeviceChannels(int b, unsigned mask, bool snap) {
+    if (buses_[b].device == mask) return;
+    buses_[b].device = mask;
+    setFold(buses_[b], snap);
+}
+
+void Mixer::setFold(Bus& bus, bool snap) {
+    static constexpr float kMinus3 = 0.70794578f, kMinus6 = 0.50118723f;
+    const auto pair = [](int left) { return 3u << left; };
+    constexpr unsigned all = (1u << kBusChannels) - 1;
+    const unsigned front = pair(FL);
+    // The channels that stay. A device without front left and right is no loudspeaker layout: leave it alone.
+    unsigned stay = all;
+    if (bus.mode == BusMode::DownmixA || bus.mode == BusMode::DownmixB) stay = front;
+    else if (bus.mode == BusMode::Auto && (bus.device & front) == front) stay = bus.device;
+
+    const bool speech = bus.mode == BusMode::DownmixB;
+    const bool rear = (stay & pair(RL)) == pair(RL), side = (stay & pair(SL)) == pair(SL);
+    const float surround = speech ? kMinus6 : kMinus3;
+    const auto move = [&](Ramp& ramp, float target) {
+        if (snap) ramp.snap(target);
+        else ramp.moveTo(target, rampSamples(rate_, kRampSeconds));
+    };
+    move(bus.centre, stay & 1u << FC ? 0 : speech ? 1 : kMinus3);
+    move(bus.rear, !rear && !side ? surround : 0);
+    move(bus.side, !rear && !side ? surround : 0);
+    move(bus.rearToSide, !rear && side ? surround : 0);
+    move(bus.sideToRear, rear && !side ? surround : 0);
+    for (int c = 0; c < kBusChannels; ++c) move(bus.stay[c], c < FC || stay & 1u << c ? 1 : 0);
 }
 
 void Mixer::process(const float* const* in, float* const* out, int frames) {
@@ -222,10 +250,15 @@ void Mixer::processBus(int b, float* const* out, int offset, int n) {
     if (bus.foldsDown()) {
         auto& ch = bus_[b];
         for (int i = 0; i < n; ++i) {
-            const float centre = bus.centre.next(), surround = bus.surround.next(), others = bus.others.next();
-            ch[FL][i] += centre * ch[FC][i] + surround * (ch[RL][i] + ch[SL][i]);
-            ch[FR][i] += centre * ch[FC][i] + surround * (ch[RR][i] + ch[SR][i]);
-            for (int c = FC; c < kBusChannels; ++c) ch[c][i] *= others;
+            const float centre = bus.centre.next(), rear = bus.rear.next(), side = bus.side.next();
+            const float rearToSide = bus.rearToSide.next(), sideToRear = bus.sideToRear.next();
+            for (int s = 0; s < 2; ++s) {
+                const float r = ch[RL + s][i], d = ch[SL + s][i];
+                ch[FL + s][i] += centre * ch[FC][i] + rear * r + side * d;
+                ch[RL + s][i] = bus.stay[RL + s].next() * r + sideToRear * d;
+                ch[SL + s][i] = bus.stay[SL + s].next() * d + rearToSide * r;
+            }
+            for (int c : {+FC, +LFE}) ch[c][i] *= bus.stay[c].next();
         }
     }
     gains_[busSlot(b)].fill(busGain_.data(), n);

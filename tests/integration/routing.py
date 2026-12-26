@@ -147,6 +147,20 @@ try:
     check(min(spread[:2]) > AMPLITUDE * 0.99 and max(spread[2:]) < SILENCE,
           "a stereo app stays on front left and right" + f" (levels {[round(x / AMPLITUDE, 3) for x in spread]})")
 
+    # Surround sound on a stereo device: nothing but LFE may go missing.
+    s.run("pw-cli", "destroy", str(s.nodes()["test.out5"]["id"]))
+    wait(lambda: "A5=-" in s.ctl("status"), "A5 to show as disconnected")
+    s.make_device("test.out5", "Audio/Sink", "FL,FR")
+    wait(lambda: s.links_between().get(("eightbus.engine", "test.out5")) == 2, "the stereo device to be linked")
+    for c, name in enumerate(("FL", "FR")):
+        s.link(f"test.out5:monitor_{name}", f"tap:{32 + c}")
+    settle()
+    fold = 10 ** (-3 / 20)
+    wanted = [[1, 0, fold, 0, fold, 0, fold, 0], [0, 1, fold, 0, 0, fold, 0, fold]]
+    found = [[x / AMPLITUDE for x in levels(audio[:, 32 + c], [frequencies["v1", i] for i in range(8)])] for c in range(2)]
+    check(all(abs(f - w) < 0.002 for fs, ws in zip(found, wanted) for f, w in zip(fs, ws)),
+          f"a stereo device plays the center and surrounds too (left {[round(x, 3) for x in found[0]]})")
+
     r = s.ctl("set", "strip.v1.gain", "-3", "strip.v2.gain", "99", check=False)
     check("strip.v1.gain 0\n" in s.ctl("get", "strip.v1.gain"), "a bad value rejects the whole change")
     s.ctl("bind", "in1", "eightbus.source.b1", check=False)

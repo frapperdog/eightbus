@@ -9,7 +9,7 @@ namespace eightbus {
 namespace {
 
 constexpr std::array<std::string_view, 7> kCellTypes{"peak", "low-pass", "high-pass", "low-shelf", "high-shelf", "band-pass", "notch"};
-constexpr std::array<std::string_view, 3> kBusModes{"direct", "downmix-a", "downmix-b"};
+constexpr std::array<std::string_view, 4> kBusModes{"direct", "downmix-a", "downmix-b", "auto"};
 constexpr std::array<std::string_view, 3> kFileFormats{"24-bit", "16-bit", "float"};
 constexpr std::array<std::string_view, 2> kPacketFormats{"16-bit", "24-bit"};
 constexpr std::array<double, kEqCells> kCellFreqs{80, 250, 800, 2500, 6000, 12000};
@@ -115,7 +115,7 @@ std::vector<Param> buildTable() {
         where.bus = b;
         addGain("gain", ParamKind::BusGain);
         addSwitch("mute", ParamKind::BusMute);
-        addChoice("mode", ParamKind::BusMix, 0, kBusModes);
+        addChoice("mode", ParamKind::BusMix, 0, kBusModes, 3);
         addSwitch("mono", ParamKind::BusMix, 1);
         addSwitch("limiter.on", ParamKind::BusLimiter, 0, b < kHardwareBuses);
         addNumber("limiter.ceiling", ParamKind::BusLimiter, 1, -20, 0, 0);

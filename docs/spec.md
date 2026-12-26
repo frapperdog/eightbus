@@ -99,7 +99,7 @@ Every app can be sent to a virtual strip or back to the default output, for as l
 |---|---|
 | `gain` | -60 to +12 dB |
 | `mute`, `mono` | on/off |
-| `mode` | `direct`, `downmix-a`, `downmix-b`, each folding to front left and right (D14) |
+| `mode` | `auto` (default) folds the channels that the device lacks into those it has (D66). `downmix-a` and `downmix-b` always fold to front left and right (D14). `direct` never folds, so a stereo device plays front left and right only |
 | `limiter.on`, `limiter.ceiling` | on/off, -20 to 0 dBFS; on by default at 0 for A buses (D12) |
 | `eq.<ch>.<n>.*` | as strip EQ: 8 channels × 6 cells |
 | `trim.<ch>` | -24 to +24 dB |

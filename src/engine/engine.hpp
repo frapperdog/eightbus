@@ -22,6 +22,9 @@ public:
     void setValues(const std::vector<double>& values);  // indexed like params()
     bool flush();                                       // false when the queue was full: call again later
 
+    // The channels that the device on a bus plays, one bit each from FL up, or 0 without a device.
+    void setDeviceChannels(int bus, unsigned mask) { deviceChannels_[bus].store(mask, std::memory_order_relaxed); }
+
     Meters& meters() { return mixer_.meters(); }
 
     // From buses to the recorder (0) and the network (1 to 8), after the bus limiter.
@@ -48,6 +51,8 @@ private:
     // Stand in for ports that are not linked, or that a feed is added to.
     std::vector<float> scratch_;
     std::atomic<int> sharedRate_{0}, sharedFrames_{0};
+
+    std::array<std::atomic<unsigned>, kBuses> deviceChannels_{};
 
     Mixer mixer_;
     double rate_ = 0;
