@@ -75,7 +75,7 @@ try:
     check(a.ask(op="status")["ok"], "the daemon still answers")
 
     refused = a.ask(op="set", values={"bus.A1.mode": "loud"})["error"]
-    check(refused["code"] == "unknown_choice" and refused["choices"] == ["direct", "downmix-a", "downmix-b"], "an unknown choice is refused with the valid ones")
+    check(refused["code"] == "unknown_choice" and refused["choices"] == ["direct", "downmix-a", "downmix-b", "auto"], "an unknown choice is refused with the valid ones")
     check(a.ask(op="set", values={"strip.in1.eq.2.type": "low-shelf"})["ok"] and
           a.ask(op="get", keys=["strip.in1.eq.2.type"])["values"] == {"strip.in1.eq.2.type": "low-shelf"}, "a choice is kept as its name")
     check(a.ask(op="set", values={"strip.v1.gate.on": True})["error"]["code"] == "unknown_key", "virtual strips have no gate")

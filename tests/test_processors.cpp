@@ -369,6 +369,48 @@ TEST_CASE("fold-down reaches a stereo device that has no other channels") {
     CHECK(c.outData[0][1023] == Catch::Approx(0.1));
 }
 
+TEST_CASE("by default a bus folds only what its device cannot play") {
+    Console c;
+    for (int ch = 0; ch < 8; ++ch) c.inData[inputPort(5, ch)].assign(48000, 0.001f * static_cast<float>(1 << ch));
+    c.set("strip.v1.route.A1.on", 1);
+    c.set("bus.A1.limiter.on", 0);
+    const float k = 0.70795f;
+    const auto levels = [&](unsigned device) {
+        c.engine.setDeviceChannels(0, device);
+        c.run();
+        std::vector<float> found;
+        for (int ch = 0; ch < 8; ++ch) found.push_back(c.out(0, ch)[47999] / 0.001f);
+        return found;
+    };
+    const auto same = [](const std::vector<float>& a, const std::vector<float>& b) {
+        for (std::size_t i = 0; i < a.size(); ++i)
+            if (std::fabs(a[i] - b[i]) > 0.01f) return false;
+        return true;
+    };
+    const std::vector<float> untouched{1, 2, 4, 8, 16, 32, 64, 128};
+    CHECK(same(levels(0), untouched));     // no device
+    CHECK(same(levels(0xff), untouched));  // 7.1
+    CHECK(same(levels(0x03), {1 + k * (4 + 16 + 64), 2 + k * (4 + 32 + 128), 0, 0, 0, 0, 0, 0}));  // stereo
+    CHECK(same(levels(0x33), {1 + k * 4, 2 + k * 4, 0, 0, 16 + k * 64, 32 + k * 128, 0, 0}));      // four speakers
+    CHECK(same(levels(0x3f), {1, 2, 4, 8, 16 + k * 64, 32 + k * 128, 0, 0}));                      // 5.1, rear
+    CHECK(same(levels(0xcf), {1, 2, 4, 8, 0, 0, 64 + k * 16, 128 + k * 32}));                      // 5.1, side
+    // The other modes do not look at the device.
+    c.set("bus.A1.mode", 0);
+    CHECK(same(levels(0x03), untouched));
+    c.set("bus.A1.mode", 1);
+    CHECK(same(levels(0xff), {1 + k * (4 + 16 + 64), 2 + k * (4 + 32 + 128), 0, 0, 0, 0, 0, 0}));
+}
+
+TEST_CASE("a stereo app on a stereo device is not changed by the default fold-down") {
+    Console c;
+    for (int ch = 2; ch < 8; ++ch) c.inData[inputPort(5, ch)].assign(48000, 0.0f);
+    c.set("strip.v1.route.A1.on", 1);
+    c.engine.setDeviceChannels(0, 3);
+    c.run();
+    CHECK(c.out(0, 0) == c.in(5, 0));
+    CHECK(c.out(0, 1) == c.in(5, 1));
+}
+
 TEST_CASE("a hardware bus stays at or below 0 dBFS as delivered") {
     Console c;
     for (int i = 0; i < kInputPorts; ++i) c.inData[i] = noise(1, 48000, static_cast<unsigned>(i));

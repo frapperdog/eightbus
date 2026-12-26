@@ -319,7 +319,7 @@ FocusScope {
             Row {
                 spacing: 4
                 Repeater {
-                    model: [{ mode: "direct", words: qsTr("Keep channels as they are") }, { mode: "downmix-a", words: qsTr("Fold to stereo") }, { mode: "downmix-b", words: qsTr("Fold, favour speech") }]
+                    model: [{ mode: "auto", words: qsTr("Automatic") }, { mode: "direct", words: qsTr("Keep channels as they are") }, { mode: "downmix-a", words: qsTr("Fold to stereo") }, { mode: "downmix-b", words: qsTr("Fold, favour speech") }]
                     Key {
                         required property var modelData
                         text: modelData.words

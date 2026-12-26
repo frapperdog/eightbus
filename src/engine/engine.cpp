@@ -107,6 +107,7 @@ void Engine::process(const float* const* in, float* const* out, int frames, doub
         sharedRate_.store(static_cast<int>(rate), std::memory_order_relaxed);
     }
     sharedFrames_.store(frames, std::memory_order_relaxed);
+    for (int b = 0; b < kBuses; ++b) mixer_.setDeviceChannels(b, deviceChannels_[b].load(std::memory_order_relaxed), !started_);
     Change change;
     // Nothing has been heard before the first cycle, so there is nothing to smooth.
     while (changes_.pop(change)) mixer_.set(change.slot, change.setting, !started_);

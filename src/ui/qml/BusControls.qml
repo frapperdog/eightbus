@@ -13,7 +13,7 @@ Item {
     signal soundRequested()
     readonly property bool processed: {
         const v = (name) => desk.values["bus_" + key + "_" + name]
-        if (v("eq_on") || v("mono") || v("mode") !== "direct" || v("limiter_ceiling") < 0 || v("return_reverb") || v("return_delay")) return true
+        if (v("eq_on") || v("mono") || v("mode") !== "auto" || v("limiter_ceiling") < 0 || v("return_reverb") || v("return_delay")) return true
         return Theme.channels.some(c => v("trim_" + c) !== 0 || v("delay_" + c) !== 0)
     }
     readonly property bool muted: desk.values["bus_" + key + "_mute"]
